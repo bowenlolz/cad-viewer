@@ -76,6 +76,27 @@ export function areaText(v) {
 }
 export function lenShort(v) { const m = v * UNIT_M[S.units]; return m >= 1 ? `${fmtN(m, 3)} m` : `${fmtN(m * 100, 1)} cm`; }
 export function areaShort(v) { const k = UNIT_M[S.units]; const m2 = v * k * k; return `${fmtN(m2, 2)} m² ／ ${fmtN(m2 / 3.305785, 2)} 坪`; }
+// 圖面座標 → 公尺（E / N）
+export const toM = (v) => v * UNIT_M[S.units];
+export const fmtE = (v) => fmtN(v, 3);
+// TWD97 TM2（中央經線 121°）→ WGS84 經緯度
+export function tm2ToLatLon(E, N, lon0 = 121) {
+  const a = 6378137, f = 1 / 298.257222101, k0 = 0.9999, dx = 250000;
+  const e2 = 2 * f - f * f, e2p = e2 / (1 - e2);
+  const x = E - dx, M = N / k0;
+  const mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 ** 3 / 256));
+  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+  const fp = mu + (3 * e1 / 2 - 27 * e1 ** 3 / 32) * Math.sin(2 * mu) + (21 * e1 * e1 / 16 - 55 * e1 ** 4 / 32) * Math.sin(4 * mu)
+    + (151 * e1 ** 3 / 96) * Math.sin(6 * mu) + (1097 * e1 ** 4 / 512) * Math.sin(8 * mu);
+  const sf = Math.sin(fp), cf = Math.cos(fp), tf = Math.tan(fp);
+  const C1 = e2p * cf * cf, T1 = tf * tf;
+  const R1 = a * (1 - e2) / Math.pow(1 - e2 * sf * sf, 1.5), N1 = a / Math.sqrt(1 - e2 * sf * sf);
+  const D = x / (N1 * k0);
+  const lat = fp - (N1 * tf / R1) * (D * D / 2 - (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * e2p) * D ** 4 / 24 + (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * e2p - 3 * C1 * C1) * D ** 6 / 720);
+  const lon = lon0 * Math.PI / 180 + (D - (1 + 2 * T1 + C1) * D ** 3 / 6 + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * e2p + 24 * T1 * T1) * D ** 5 / 120) / cf;
+  return [lat * 180 / Math.PI, lon * 180 / Math.PI];
+}
+export const isTWD97 = (Em, Nm) => Em > 140000 && Em < 360000 && Nm > 2400000 && Nm < 2820000;
 export const wx = (x) => x + (S.D ? S.D.origin[0] : 0);
 export const wy = (y) => y + (S.D ? S.D.origin[1] : 0);
 
@@ -569,7 +590,11 @@ export function drawOverlay() {
   c.clearRect(0, 0, W, H);
   drawMarkups(c, S.view, W, H, T);
   if (S.D && S.hover >= 0 && !S.sel.has(S.hover) && !S.touch) strokeEnt(c, S.hover, S.view, W, H, dpr, T.sel, 3, 0.75);
-  if (S.rubber && S.mouse) { c.save(); try { S.rubber(c, curWorld()); } catch { } c.restore(); }
+  if (S.rubber && (S.mouse || S.lastTap)) {
+    // 觸控沒有游標：以最後點的位置畫出已量的線
+    const w = (S.touch || !S.mouse) ? (S.lastTap || curWorld()) : curWorld();
+    if (w) { c.save(); try { S.rubber(c, w); } catch { } c.restore(); }
+  }
   if (S.winSel) {
     const { x0, y0, x1, y1 } = S.winSel;
     const crossing = x1 < x0;
@@ -701,6 +726,27 @@ export function drawMarkups(c, v, W, H, T, scale = 1) {
       c.globalAlpha = 0.18; c.fill(); c.globalAlpha = 1; c.stroke();
       let cx = 0, cy = 0; for (const p of sp) { cx += p[0]; cy += p[1]; } cx /= sp.length; cy /= sp.length;
       label(c, cx, cy, m.label, col, scale);
+    } else if (m.type === 'chain' || m.type === 'path') {
+      c.lineWidth = 3 * scale;
+      c.beginPath(); sp.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke();
+      const nodes = m.type === 'chain' ? sp : (m.nodes || [0, sp.length - 1]).map(i => sp[i]);
+      for (const p of nodes) { c.beginPath(); c.arc(p[0], p[1], 3.5 * scale, 0, Math.PI * 2); c.fill(); }
+      if (m.segs && m.segs.length > 1) for (const sg of m.segs) {
+        const p = toScreen(sg[0], sg[1], v, W, H);
+        label(c, p[0], p[1], sg[2], col, scale * 0.85);
+      }
+      const end = nodes[nodes.length - 1];
+      label(c, end[0] + 12 * scale, end[1] - 16 * scale, m.label, col, scale, 'left');
+    } else if (m.type === 'olen') {
+      const [a] = sp;
+      c.beginPath(); c.arc(a[0], a[1], 3.5 * scale, 0, Math.PI * 2); c.fill();
+      label(c, a[0] + 8 * scale, a[1] - 14 * scale, m.label, col, scale, 'left');
+    } else if (m.type === 'pt') {
+      const [a] = sp;
+      c.lineWidth = 2 * scale;
+      c.beginPath(); c.arc(a[0], a[1], 6 * scale, 0, Math.PI * 2); c.stroke();
+      c.beginPath(); c.moveTo(a[0] - 10 * scale, a[1]); c.lineTo(a[0] + 10 * scale, a[1]); c.moveTo(a[0], a[1] - 10 * scale); c.lineTo(a[0], a[1] + 10 * scale); c.stroke();
+      label(c, a[0] + 12 * scale, a[1] - 26 * scale, m.label, col, scale, 'left');
     } else if (m.type === 'id') {
       const [a] = sp;
       c.beginPath(); c.moveTo(a[0] - 6, a[1]); c.lineTo(a[0] + 6, a[1]); c.moveTo(a[0], a[1] - 6); c.lineTo(a[0], a[1] + 6); c.stroke();
@@ -722,6 +768,7 @@ function label(c, x, y, text, col, scale = 1, align = 'center') {
   lines.forEach((l, i) => c.fillText(l, x0 + 5 * scale, y0 + 2 * scale + 8 * scale + i * 16 * scale));
   c.textBaseline = 'alphabetic';
 }
+export { label as drawLabel };
 function markupKey() { return S.file ? 'mk:' + S.file.name + ':' + S.file.size : null; }
 function loadMarkups() { const k = markupKey(); return k ? store.get(k, []) : []; }
 export function saveMarkups() { const k = markupKey(); if (k) store.set(k, S.markups); }
@@ -786,6 +833,15 @@ export function pickEnt(sx, sy, ap = S.touch ? 12 : 5) {
       if (layerHidden(tx.l)) continue;
       if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]) { const d = tol * 0.5; if (d < bd) { bd = d; best = tx.e; } }
     }
+  }
+  return best;
+}
+export function pickPrimOfEnt(e, x, y) {
+  const D = S.D; let best = -1, bd = Infinity;
+  if (D.entP0[e] < 0) return -1;
+  for (let i = D.entP0[e]; i < D.entP1[e]; i++) {
+    if (D.pk[i] !== 0 || D.pn[i] < 2 || layerHidden(D.pl[i])) continue;
+    const d = primDist(D, i, x, y); if (d < bd) { bd = d; best = i; }
   }
   return best;
 }

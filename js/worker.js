@@ -324,7 +324,9 @@ function build(db) {
     let sweep = ccw ? a1 - a0 : a0 - a1;
     while (sweep <= 1e-12) sweep += Math.PI * 2;
     if (sweep > Math.PI * 2 + 1e-9) sweep = Math.PI * 2;
-    const n = Math.max(4, Math.ceil(sweep / (Math.PI * 2) * 128));
+    // 圓用 128 段；弧（管線彎段常用）用較細的 360 段，沿線量測誤差約 1 mm / 40 m
+    const full = sweep > Math.PI * 2 - 1e-9;
+    const n = Math.max(4, Math.ceil(sweep / (Math.PI * 2) * (full ? 128 : 360)));
     for (let i = 0; i <= n; i++) {
       const a = ccw ? a0 + sweep * i / n : a0 - sweep * i / n;
       out.push(cx + r * Math.cos(a), cy + r * Math.sin(a));
@@ -341,7 +343,7 @@ function build(db) {
     const cx = (x1 + x2) / 2 - dy / d * h, cy = (y1 + y2) / 2 + dx / d * h;
     const a0 = Math.atan2(y1 - cy, x1 - cx);
     const rr = Math.hypot(x1 - cx, y1 - cy);
-    const n = Math.max(2, Math.ceil(Math.abs(th) / (Math.PI * 2) * 72));
+    const n = Math.max(2, Math.ceil(Math.abs(th) / (Math.PI * 2) * 360));
     for (let i = 1; i < n; i++) {
       const a = a0 + th * i / n;
       out.push(cx + rr * Math.cos(a), cy + rr * Math.sin(a));

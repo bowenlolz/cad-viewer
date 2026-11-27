@@ -5,6 +5,7 @@ import {
   requestRender, renderTo, theme, layerHidden, drawOverlay, drawMarkups, addMarkup, saveMarkups, curWorld,
   pickEnt, entsInRect, findSnap, updateSelectionUI, refreshLayerUI, setLayer, renderPalette, typeName, entRows,
   esc, setPendingProbe, layerRowHTML, bulgeArc, showStart,
+  toM, fmtE, tm2ToLatLon, isTWD97, pickPrimOfEnt,
 } from './app.js';
 
 const CANCEL = Symbol('cancel');
@@ -30,6 +31,7 @@ function ask(kind, prompt, opts = {}) {
   setPrompt(prompt);
   S.pendingInfo = { kind, prompt, base: opts.base };
   hideSug();
+  setTimeout(updateActBar, 0);
   return new Promise((res, rej) => { pending = { kind, res, rej, opts }; drawOverlay(); });
 }
 const getPoint = (prompt, opts) => ask('point', prompt, opts);
@@ -40,7 +42,7 @@ async function getSelection(prompt = '選取物件:', single = false) {
   const r = await ask('select', prompt, { single });
   return r;
 }
-function resolvePending(v) { const p = pending; pending = null; S.pendingInfo = null; if (p) p.res(v); }
+function resolvePending(v) { const p = pending; pending = null; S.pendingInfo = null; if (p) p.res(v); setTimeout(updateActBar, 0); }
 function cancelPending() { const p = pending; pending = null; S.pendingInfo = null; if (p) p.rej(CANCEL); }
 
 function parsePointInput(txt, last) {
@@ -70,7 +72,7 @@ function submitInput() {
   if (pending) {
     const p = pending;
     if (p.kind === 'string') { msg(promptOf() + ' ' + raw); resolvePending(raw); return; }
-    if (txt === '') { msg(promptOf()); resolvePending(p.kind === 'select' ? [...S.sel] : null); return; }
+    if (txt === '') { msg(promptOf()); resolvePending(p.kind === 'select' && !p.opts.enterNull ? [...S.sel] : null); return; }
     msg(promptOf() + ' ' + txt);
     const kw = (p.opts.keywords || []).find(k => k.toUpperCase() === txt.toUpperCase() || (k.length > 1 && k.toUpperCase().startsWith(txt.toUpperCase())));
     if (kw) { resolvePending({ kw: kw.toUpperCase() }); return; }
@@ -125,15 +127,17 @@ export async function runCommand(text, repeat) {
     S.pendingInfo = null;
     busy = null;
     S.rubber = null;
+    S.lastTap = null;
     S.panMode = false;
     A.viewEl.classList.remove('pan');
     markToolbar(name, false);
     setPrompt('指令:');
+    updateActBar();
     drawOverlay();
   }
 }
 function markToolbar(name, on) {
-  for (const b of A.$$(`.rb[data-cmd], #navbar [data-cmd]`)) if ((ALIAS[b.dataset.cmd.split(' ')[0]] || b.dataset.cmd.split(' ')[0]) === name && !b.dataset.theme) b.classList.toggle('on', on);
+  for (const b of A.$$(`.rb[data-cmd], #navbar [data-cmd], #quickbar [data-cmd]`)) if ((ALIAS[b.dataset.cmd.split(' ')[0]] || b.dataset.cmd.split(' ')[0]) === name && !b.dataset.theme) b.classList.toggle('on', on);
 }
 
 // ---------------------------------------------------------------- 檔案
@@ -435,6 +439,305 @@ def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
   ['版本', '2026（1.1.0）'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
+
+// ================================================================ 量長度 / 點位（主要功能）
+const segLabel = (d) => lenShort(d);
+function chainRubber(pts, cur, total, col) {
+  return (c) => {
+    const T = theme();
+    const sp = [...pts, cur].map(p => toScreen(p[0], p[1]));
+    c.strokeStyle = col || T.mk; c.lineWidth = 3; c.lineJoin = 'round';
+    c.beginPath(); sp.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke();
+    c.fillStyle = col || T.mk;
+    for (const p of sp.slice(0, -1)) { c.beginPath(); c.arc(p[0], p[1], 3.5, 0, Math.PI * 2); c.fill(); }
+    const last = pts[pts.length - 1];
+    const seg = Math.hypot(cur[0] - last[0], cur[1] - last[1]);
+    if (seg < 1e-9) { if (pts.length > 1) rubberLine(c, last, cur, `合計 ${segLabel(total)}`); return; }
+    rubberLine(c, last, cur, pts.length > 1 ? `${segLabel(seg)}　合計 ${segLabel(total + seg)}` : segLabel(seg));
+  };
+}
+def('MEA', ['ML', 'LEN', 'MEASURE', '量長度', '量測'], async () => {
+  const pts = [];
+  const segs = [];
+  const p0 = await getPoint('量長度 — 指定起點:');
+  if (!p0) return;
+  pts.push(p0);
+  let total = 0;
+  for (; ;) {
+    const last = pts[pts.length - 1];
+    S.rubber = (c, p) => chainRubber(pts, applyOrtho(p, last), total)(c);
+    const p = await getPoint(pts.length < 2 ? '指定下一點:' : `指定下一點或 [復原(U)] <完成，合計 ${segLabel(total)}>:`, { base: last, keywords: ['U'] });
+    if (p === null) break;
+    if (p.kw === 'U') {
+      if (pts.length > 1) { const q = pts.pop(); total -= Math.hypot(q[0] - pts[pts.length - 1][0], q[1] - pts[pts.length - 1][1]); segs.pop(); msg(`已復原，合計 = ${lenText(total)}`); }
+      continue;
+    }
+    const d = Math.hypot(p[0] - last[0], p[1] - last[1]);
+    total += d; pts.push(p);
+    segs.push([(p[0] + last[0]) / 2, (p[1] + last[1]) / 2, segLabel(d)]);
+    msg(`第 ${segs.length} 段 = ${lenText(d)}　合計 = ${lenText(total)}`, 'res');
+  }
+  if (pts.length < 2) return;
+  msg(`總長度 = ${lenText(total)}（${segs.length} 段）`, 'res');
+  addMarkup({ type: 'chain', pts, segs, total, label: `${segs.length > 1 ? '合計 ' : ''}${segLabel(total)}` });
+});
+
+function entLength(e) {
+  const D = S.D, E = D.ents[e];
+  if (E.p && E.p.len != null) return E.p.len;
+  if (['INSERT', 'TEXT', 'MTEXT', 'HATCH', 'DIMENSION', 'ATTDEF', 'POINT', 'ACAD_TABLE'].includes(E.t)) return null;
+  let l = 0, any = false; const P = D.pts;
+  if (D.entP0[e] >= 0) for (let i = D.entP0[e]; i < D.entP1[e]; i++) {
+    if (D.pk[i] !== 0) continue;
+    const s0 = D.ps[i], n = D.pn[i]; any = true;
+    for (let j = 1; j < n; j++) l += Math.hypot(P[2 * (s0 + j)] - P[2 * (s0 + j - 1)], P[2 * (s0 + j) + 1] - P[2 * (s0 + j - 1) + 1]);
+    if (D.pf[i] & 1 && n > 2) l += Math.hypot(P[2 * s0] - P[2 * (s0 + n - 1)], P[2 * s0 + 1] - P[2 * (s0 + n - 1) + 1]);
+  }
+  return any ? l : null;
+}
+def('OLEN', ['OL', '物件長度', 'LENGTHOBJ'], async () => {
+  const D = S.D;
+  const picked = [];
+  let total = 0;
+  S.sel.clear(); updateSelectionUI();
+  for (; ;) {
+    const r = await ask('select', picked.length ? `點選下一個物件或 [復原(U)] <完成，合計 ${segLabel(total)}>:` : '物件長度 — 點選線、聚合線、弧或圓:', { single: true, immediate: true, enterNull: true, keywords: ['U'] });
+    if (r === null || (Array.isArray(r) && !r.length)) break;
+    if (r.kw === 'U') {
+      const last = picked.pop();
+      if (last) { total -= last.len; S.sel.delete(last.e); S.markups.pop(); saveMarkups(); updateSelectionUI(); msg(`已復原，合計 = ${lenText(total)}`); }
+      continue;
+    }
+    const e = r[0];
+    if (picked.some(x => x.e === e)) { msg('這個物件已經加入了。'); continue; }
+    const len = entLength(e);
+    if (len == null) { S.sel.delete(e); updateSelectionUI(); msg(`${typeName(D.ents[e].t)}沒有長度，請點選線類物件。`, 'err'); continue; }
+    total += len;
+    picked.push({ e, len });
+    const at = S.lastClick || [(D.entBB[4 * e] + D.entBB[4 * e + 2]) / 2, (D.entBB[4 * e + 1] + D.entBB[4 * e + 3]) / 2];
+    addMarkup({ type: 'olen', pts: [at], label: segLabel(len) });
+    msg(`${typeName(D.ents[e].t)}（${D.layers[D.ents[e].l]?.name}）長度 = ${lenText(len)}${picked.length > 1 ? `　合計 = ${lenText(total)}（${picked.length} 個）` : ''}`, 'res');
+  }
+  if (picked.length > 1) {
+    msg(`總長度 = ${lenText(total)}（${picked.length} 個物件）`, 'res');
+    const last = S.markups[S.markups.length - 1];
+    if (last && last.type === 'olen') { last.label = `${last.label}\n合計 ${segLabel(total)}（${picked.length} 個）`; saveMarkups(); drawOverlay(); }
+  }
+});
+
+// 沿線長度：沿著一條線（含曲線）量兩點間的長度
+function pathOfPrim(i) {
+  const D = S.D, P = D.pts, s0 = D.ps[i], n = D.pn[i];
+  const pts = [];
+  for (let j = 0; j < n; j++) pts.push([P[2 * (s0 + j)], P[2 * (s0 + j) + 1]]);
+  if (D.pf[i] & 1) pts.push(pts[0]);
+  const cum = [0];
+  for (let j = 1; j < pts.length; j++) cum.push(cum[j - 1] + Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]));
+  return { pts, cum };
+}
+function projectPath(path, p) {
+  let best = { d: Infinity, s: 0, q: path.pts[0] };
+  for (let j = 1; j < path.pts.length; j++) {
+    const a = path.pts[j - 1], b = path.pts[j];
+    const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+    let t = l2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
+    const q = [a[0] + t * dx, a[1] + t * dy];
+    const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+    if (d < best.d) best = { d, s: path.cum[j - 1] + t * Math.sqrt(l2), q };
+  }
+  return best;
+}
+function subPath(path, s1, s2) {
+  const rev = s2 < s1; if (rev) [s1, s2] = [s2, s1];
+  const out = [];
+  const at = (s) => {
+    for (let j = 1; j < path.pts.length; j++) if (s <= path.cum[j] + 1e-12) {
+      const seg = path.cum[j] - path.cum[j - 1]; const t = seg ? (s - path.cum[j - 1]) / seg : 0;
+      const a = path.pts[j - 1], b = path.pts[j]; return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+    }
+    return path.pts[path.pts.length - 1];
+  };
+  out.push(at(s1));
+  for (let j = 0; j < path.pts.length; j++) if (path.cum[j] > s1 && path.cum[j] < s2) out.push(path.pts[j]);
+  out.push(at(s2));
+  return rev ? out.reverse() : out;
+}
+def('PLEN', ['沿線', '沿線長度', 'ALONG', 'PATHLEN'], async () => {
+  const D = S.D;
+  const r = await ask('select', '沿線長度 — 點選要沿著量的線（管線、聚合線、弧…）:', { single: true, immediate: true, enterNull: true });
+  if (!r || !r.length) return;
+  const e = r[0];
+  const at = S.lastClick || [0, 0];
+  const pi = pickPrimOfEnt(e, at[0], at[1]);
+  if (pi < 0) { msg('這個物件不是線，無法沿線量測。', 'err'); S.sel.clear(); updateSelectionUI(); return; }
+  const path = pathOfPrim(pi);
+  msg(`已選取${typeName(D.ents[e].t)}，全長 ${lenText(path.cum[path.cum.length - 1])}`);
+  const T = theme();
+  const drawSub = (c, pts, txt) => {
+    const sp = pts.map(p => toScreen(p[0], p[1]));
+    c.strokeStyle = T.mk; c.lineWidth = 4; c.lineJoin = 'round'; c.lineCap = 'round';
+    c.beginPath(); sp.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke();
+    if (txt) { const p = sp[sp.length - 1]; rubberLineLabel(c, p[0], p[1], txt); }
+  };
+  const p1raw = await getPoint('指定起點（點在線上，會自動投影到線上）:');
+  if (!p1raw) { S.sel.clear(); updateSelectionUI(); return; }
+  const marks = [projectPath(path, p1raw)];
+  let total = 0;
+  const all = [marks[0].q];
+  const nodes = [0];
+  const segs = [];
+  for (; ;) {
+    const last = marks[marks.length - 1];
+    S.rubber = (c, p) => {
+      const pr = projectPath(path, p);
+      if (all.length > 1) drawSub(c, all);
+      const sub = subPath(path, last.s, pr.s);
+      const d = Math.abs(pr.s - last.s);
+      drawSub(c, sub, marks.length > 1 ? `${segLabel(d)}　合計 ${segLabel(total + d)}` : segLabel(d));
+      const q = toScreen(pr.q[0], pr.q[1]); c.fillStyle = T.mk; c.beginPath(); c.arc(q[0], q[1], 5, 0, Math.PI * 2); c.fill();
+    };
+    const p = await getPoint(marks.length < 2 ? '指定終點（在線上）:' : `指定下一點或 [復原(U)] <完成，合計 ${segLabel(total)}>:`, { keywords: ['U'] });
+    if (p === null) break;
+    if (p.kw === 'U') {
+      if (marks.length > 1) { const m = marks.pop(); total -= Math.abs(m.s - marks[marks.length - 1].s); all.length = nodes.pop() + 1; segs.pop(); msg(`已復原，合計 = ${lenText(total)}`); }
+      continue;
+    }
+    const pr = projectPath(path, p);
+    const d = Math.abs(pr.s - last.s);
+    const sub = subPath(path, last.s, pr.s);
+    nodes.push(all.length - 1);
+    for (const q of sub.slice(1)) all.push(q);
+    const mid = subPath(path, last.s, (last.s + pr.s) / 2); const mq = mid[mid.length - 1];
+    segs.push([mq[0], mq[1], segLabel(d)]);
+    total += d; marks.push(pr);
+    msg(`沿線第 ${segs.length} 段 = ${lenText(d)}　合計 = ${lenText(total)}`, 'res');
+  }
+  S.sel.clear(); updateSelectionUI();
+  if (marks.length < 2) return;
+  const nodeIdx = [0]; { let k = 0; for (let i = 1; i < marks.length; i++) { k += subPath(path, marks[i - 1].s, marks[i].s).length - 1; nodeIdx.push(k); } }
+  msg(`沿線總長度 = ${lenText(total)}`, 'res');
+  addMarkup({ type: 'path', pts: all, nodes: nodeIdx, segs, label: `沿線 ${segLabel(total)}` });
+});
+function rubberLineLabel(c, x, y, text) {
+  c.font = '12px "Microsoft JhengHei",sans-serif';
+  const w = c.measureText(text).width + 10;
+  c.fillStyle = 'rgba(48,56,68,.95)'; c.fillRect(x + 10, y - 26, w, 20); c.strokeStyle = '#6c7a92'; c.lineWidth = 1; c.strokeRect(x + 10.5, y - 25.5, w, 20);
+  c.fillStyle = '#fff'; c.textBaseline = 'middle'; c.fillText(text, x + 15, y - 16); c.textBaseline = 'alphabetic';
+}
+
+// ---- 點位
+const ptMarks = () => S.markups.filter(m => m.type === 'pt');
+const nextPtNo = () => ptMarks().reduce((a, m) => Math.max(a, m.n || 0), 0) + 1;
+function ptCoords(p) {
+  const X = wx(p[0]), Y = wy(p[1]);
+  const E = toM(X), N = toM(Y);
+  const tw = isTWD97(E, N);
+  const ll = tw ? tm2ToLatLon(E, N) : null;
+  return { X, Y, E, N, ll };
+}
+export function ptLabel(n, p) { const c = ptCoords(p); return `P${n}\nE ${fmtE(c.E)}\nN ${fmtE(c.N)}`; }
+function ptMsg(n, p) {
+  const c = ptCoords(p);
+  let t = `P${n}　E(X) = ${fmtE(c.E)} m　N(Y) = ${fmtE(c.N)} m`;
+  if (S.units !== 'm') t += `　（圖面座標 ${fmt(c.X)}, ${fmt(c.Y)}）`;
+  if (c.ll) t += `　經緯度 ${c.ll[0].toFixed(6)}, ${c.ll[1].toFixed(6)}`;
+  return t;
+}
+def('PT', ['點位', 'POINTID', 'PID', 'PTS'], async () => {
+  let added = 0;
+  for (; ;) {
+    const n = nextPtNo();
+    const p = await getPoint(`點位 — 指定 P${n} 位置或 [復原(U)] <完成>:`, { keywords: ['U'] });
+    if (p === null) break;
+    if (p.kw === 'U') {
+      const i = S.markups.map(m => m.type).lastIndexOf('pt');
+      if (i >= 0) { const m = S.markups.splice(i, 1)[0]; saveMarkups(); drawOverlay(); msg(`已刪除 P${m.n}。`); added = Math.max(0, added - 1); }
+      continue;
+    }
+    addMarkup({ type: 'pt', pts: [p], n, label: ptLabel(n, p) });
+    msg(ptMsg(n, p), 'res');
+    added++;
+  }
+  if (added) msg(`共 ${ptMarks().length} 個點位。輸入 PTLIST 或按「點位表」可複製到 Excel、匯出 CSV。`);
+});
+def('PTLIST', ['點位表', 'PL1', 'POINTS'], async () => pointTableDialog());
+def('GOTO', ['定位', 'LOCATE'], async (args) => {
+  const t = args.join('') || (await textInputDialog('定位座標', '輸入 E,N（公尺），例如 203450.5,2654123.2：')) || '';
+  const m = t.replace(/\s/g, '').match(/^(-?[\d.]+)[,，](-?[\d.]+)$/);
+  if (!m) { if (t) msg('座標格式錯誤，請輸入 E,N。', 'err'); return; }
+  locate(+m[1], +m[2], true);
+});
+function locate(Em, Nm, addPt) {
+  const k = UNIT_M[S.units];
+  const x = Em / k - S.D.origin[0], y = Nm / k - S.D.origin[1];
+  const r = 15 / k; // 約 30 m 範圍
+  zoomTo([x - r, y - r, x + r, y + r]);
+  if (addPt) { const n = nextPtNo(); addMarkup({ type: 'pt', pts: [[x, y]], n, label: ptLabel(n, [x, y]) }); msg(ptMsg(n, [x, y]), 'res'); }
+}
+function pointTableDialog() {
+  const render = () => {
+    const pts = ptMarks();
+    if (!pts.length) return '<p style="margin:4px 0 10px">還沒有點位。按「點位」後在圖上點選，或在下方輸入座標定位。</p>';
+    let prev = null; let anyLL = false;
+    const rows = pts.map(m => {
+      const c = ptCoords(m.pts[0]);
+      const d = prev ? Math.hypot(c.E - prev.E, c.N - prev.N) : null; prev = c;
+      if (c.ll) anyLL = true;
+      return { m, c, d };
+    });
+    return `<div class="tablebox" style="max-height:48vh"><table class="ltab" id="ptTab"><tr><th>點號</th><th>E / X (m)</th><th>N / Y (m)</th><th>與前點距離 (m)</th>${anyLL ? '<th>經緯度 (WGS84)</th><th></th>' : ''}<th></th></tr>
+      ${rows.map(r => `<tr class="click" data-n="${r.m.n}"><td><b>P${r.m.n}</b></td><td class="num">${fmtE(r.c.E)}</td><td class="num">${fmtE(r.c.N)}</td><td class="num">${r.d == null ? '' : fmtN(r.d, 3)}</td>
+        ${anyLL ? `<td class="num">${r.c.ll ? r.c.ll[0].toFixed(6) + ', ' + r.c.ll[1].toFixed(6) : ''}</td><td>${r.c.ll ? `<a class="maplink" href="https://www.google.com/maps?q=${r.c.ll[0].toFixed(7)},${r.c.ll[1].toFixed(7)}" target="_blank" rel="noopener">地圖</a>` : ''}</td>` : ''}
+        <td class="c"><button class="ibtn" data-del="${r.m.n}" title="刪除">×</button></td></tr>`).join('')}</table></div>
+      ${anyLL ? '<div class="small muted" style="margin-top:4px">經緯度依 TWD97 TM2（中央經線 121°）換算，適用台灣本島；澎湖、金門、馬祖的圖面不適用。</div>' : ''}`;
+  };
+  const d = dialog('點位表', `<div id="ptBody">${render()}</div>
+    <fieldset style="margin-top:10px"><legend>輸入座標定位</legend>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><input type="text" id="ptGoto" placeholder="E,N（公尺）例如 203450.5,2654123.2" style="flex:1;min-width:200px" inputmode="decimal">
+      <label class="row" style="margin:0"><input type="checkbox" id="ptGotoAdd" checked> 加入點位</label><button class="btn" id="ptGo">定位</button></div></fieldset>`,
+    `<span class="left"><button class="btn" data-a="copy">複製表格</button><button class="btn" data-a="csv">匯出 CSV</button><button class="btn" data-a="clear">清除全部點位</button></span><button class="btn" data-ok>關閉</button>`, { width: 720 });
+  const body = d.el.querySelector('#ptBody');
+  const refresh = () => { body.innerHTML = render(); };
+  const table = () => {
+    const pts = ptMarks(); let prev = null;
+    return pts.map(m => { const c = ptCoords(m.pts[0]); const dd = prev ? Math.hypot(c.E - prev.E, c.N - prev.N) : ''; prev = c; return [`P${m.n}`, c.E.toFixed(3), c.N.toFixed(3), dd === '' ? '' : dd.toFixed(3), c.ll ? c.ll[0].toFixed(7) : '', c.ll ? c.ll[1].toFixed(7) : '']; });
+  };
+  const head = ['點號', 'E(m)', 'N(m)', '與前點距離(m)', '緯度', '經度'];
+  body.addEventListener('click', (e) => {
+    const del = e.target.closest('[data-del]');
+    if (del) { const n = +del.dataset.del; const i = S.markups.findIndex(m => m.type === 'pt' && m.n === n); if (i >= 0) { S.markups.splice(i, 1); saveMarkups(); drawOverlay(); refresh(); } return; }
+    if (e.target.closest('a')) return;
+    const r = e.target.closest('[data-n]'); if (!r) return;
+    const m = ptMarks().find(x => x.n === +r.dataset.n); if (!m) return;
+    const c = ptCoords(m.pts[0]); locate(c.E, c.N, false);
+    for (const x of body.querySelectorAll('tr.sel')) x.classList.remove('sel'); r.classList.add('sel');
+  });
+  const go = () => {
+    const m = d.el.querySelector('#ptGoto').value.replace(/\s/g, '').match(/^(-?[\d.]+)[,，](-?[\d.]+)$/);
+    if (!m) { msg('座標格式錯誤，請輸入 E,N（公尺）。', 'err'); return; }
+    locate(+m[1], +m[2], d.el.querySelector('#ptGotoAdd').checked); refresh();
+  };
+  d.el.querySelector('#ptGo').onclick = go;
+  d.el.querySelector('#ptGoto').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  d.el.querySelector('.dlg-foot').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+    const rows = table();
+    if (a === 'copy') { if (!rows.length) return; copyText([head.join('\t'), ...rows.map(r => r.join('\t'))].join('\n')); }
+    else if (a === 'csv') { if (!rows.length) return; download(new Blob(['﻿' + [head.join(','), ...rows.map(r => r.join(','))].join('\r\n')], { type: 'text/csv' }), S.file.name.replace(/\.(dwg|dxf)$/i, '') + '_點位.csv'); }
+    else if (a === 'clear') { if (!rows.length) return; S.markups = S.markups.filter(m => m.type !== 'pt'); saveMarkups(); drawOverlay(); refresh(); msg('已清除全部點位。'); }
+  });
+  d.el.querySelector('[data-ok]').onclick = d.close;
+}
+
+// ---- 動作列（完成 / 復原 / 取消），觸控時沒有 Enter 鍵
+function updateActBar() {
+  const bar = A.$('#actbar'); if (!bar) return;
+  if (!pending || pending.kind === 'string') { bar.hidden = true; return; }
+  const kws = pending.opts.keywords || [];
+  bar.querySelector('[data-act="undo"]').hidden = !kws.includes('U');
+  bar.hidden = false;
+}
+
 // ================================================================ 預覽繪製
 function rubberLine(c, a, b, text) {
   const T = theme();
@@ -616,12 +919,14 @@ function onClick(sx, sy, e, touch) {
     S.snap = snapPt;
     let p = snapPt ? [snapPt.x, snapPt.y] : toWorld(sx, sy);
     if (!snapPt) p = applyOrtho(p, pending.opts.base);
+    S.lastTap = touch ? p : null;
     msg(promptOf());
     resolvePending(p);
     drawOverlay();
     return;
   }
   if (pending && pending.kind === 'select') {
+    S.lastClick = toWorld(sx, sy);
     const ent = pickEnt(sx, sy);
     if (ent >= 0) {
       if (e.shiftKey) S.sel.delete(ent); else S.sel.add(ent);
@@ -783,6 +1088,12 @@ function bindUI() {
   A.$('#topSearch').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); if (!S.D) { msg('請先開啟圖檔。', 'err'); return; } findDialog(e.target.value); e.target.blur(); }
   });
+  A.$('#actbar').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-act]')?.dataset.act; if (!a || !pending) return;
+    if (a === 'done') { A.cmdin.value = ''; submitInput(); }
+    else if (a === 'undo') { A.cmdin.value = 'U'; submitInput(); }
+    else if (a === 'cancel') { cancelPending(); }
+  });
   A.$('#cmdHistBtn').addEventListener('click', () => A.$('#cmdhist').classList.toggle('tall'));
   A.$('#cmdsug').addEventListener('pointerdown', (e) => { const r = e.target.closest('.sug'); if (r) { e.preventDefault(); pickSug(+r.dataset.i); } });
   // 圖層下拉
@@ -844,6 +1155,7 @@ function closeDoc() {
 // ---- 指令自動完成
 const CMD_DESC = {
   OPEN: '開啟圖檔', ZOOM: '縮放（E 實際範圍 / W 視窗 / P 前一個）', PAN: '即時平移', REGEN: '重生', THEME: '背景顏色',
+  MEA: '量長度（連續點選，顯示各段與合計）', OLEN: '物件長度（點選線、聚合線、弧，可累加）', PLEN: '沿線長度（沿著管線量兩點間長度）', PT: '點位（標示 P1、P2… 座標）', PTLIST: '點位表（複製到 Excel、CSV、定位）', GOTO: '輸入座標定位',
   DIST: '量距離', AREA: '量面積', ID: '點位座標', LIST: '列示物件資料', TLEN: '長度 / 面積統計', BCOUNT: '圖塊數量統計', FIND: '尋找文字',
   PROPERTIES: '特性選項板', UNITS: '圖面單位', LAYER: '圖層性質管理員', LAYOFF: '關閉物件的圖層', LAYISO: '隔離圖層', LAYUNISO: '取消隔離',
   LAYON: '開啟全部圖層', SELECTALL: '全選', RL: '紅線標註', REVCLOUD: '修訂雲形', MKT: '文字註記', U: '復原標註', REDO: '重做標註',
@@ -1130,6 +1442,7 @@ function optionsDialog() {
 function helpDialog() {
   const rows = [
     ['OPEN', 'Ctrl+O', '開啟 DWG / DXF'], ['Z / ZOOM', 'Z E、Z W、Z P', '實際範圍 / 視窗 / 前一個'], ['P / PAN', '中鍵拖曳', '即時平移'],
+    ['MEA', '', '量長度（各段＋合計）'], ['OLEN', '', '物件長度（可累加）'], ['PLEN', '', '沿線長度'], ['PT', '', '點位 P1、P2…'], ['PTLIST', '', '點位表 / 定位座標'],
     ['DI / DIST', '', '量距離（M 多點累計）'], ['AA / AREA', '', '量面積，O 點選封閉物件'], ['ID', '', '點位座標'], ['LI / LIST', '', '列示物件資料'],
     ['TLEN', '', '選取物件的長度、面積統計（依圖層）'], ['BCOUNT', '', '圖塊數量統計'], ['FIND', '', '尋找圖面文字'],
     ['LA / LAYER', '', '圖層性質管理員（含各圖層總長）'], ['LAYOFF', '', '點物件關閉其圖層'], ['LAYISO', '', '只顯示選取物件的圖層'], ['LAYUNISO', '', '還原圖層'], ['LAYON', '', '開啟全部圖層'],
@@ -1144,6 +1457,12 @@ function helpDialog() {
     <p><b>滑鼠</b>：滾輪縮放、按住中鍵拖曳平移、雙按中鍵縮放到實際範圍。左鍵點物件可選取；由左往右框選＝完全框住才選（藍色），由右往左＝碰到就選（綠色虛線）。雙按物件開啟特性。</p>
     <p><b>手機 / 平板</b>：單指拖曳平移、兩指縮放、點一下選取、<b>長按物件</b>看特性。iPhone / iPad 匯出的檔案會出現分享表單，選「儲存到檔案」即可。量測時點一下放點，會自動鎖點到端點、中點、交點等。</p>
     <p><b>輸入座標</b>：要求指定點時可打 <code>x,y</code>（絕對座標）、<code>@dx,dy</code>（相對座標）、<code>@距離&lt;角度</code>，或直接打一個數字沿游標方向。</p>
+    <h3>量長度與點位（主要功能）</h3>
+    <p><b>量長度 MEA</b>：連續點選，每段長度和合計都會標在圖上；U 復原上一點，Enter（或「完成」按鈕）結束。<br>
+    <b>物件長度 OLEN</b>：點選管線、聚合線、弧、圓，直接得到整條長度，可連續點選累加。<br>
+    <b>沿線長度 PLEN</b>：先點一條線，再點起點、終點（例如兩個人孔），量沿著線（含彎曲段）的長度，而不是直線距離。<br>
+    <b>點位 PT</b>：連續點選，依序標示 P1、P2…，顯示 E / N 座標（公尺）；TWD97 圖面另外換算經緯度。<br>
+    <b>點位表 PTLIST</b>：列出全部點位與相鄰點距離，可複製到 Excel、匯出 CSV、開 Google 地圖，或輸入 E,N 定位。</p>
     <h3>量測與單位</h3>
     <p>距離與面積會同時顯示圖面單位，以及換算的公尺、台尺、平方公尺、坪。圖面單位會從圖檔判斷，圖檔沒設定時依圖面大小推測，可在狀態列「單位」修改。</p>
     <p>F3 物件鎖點、F7 格線、F8 正交、F12 動態輸入（游標旁顯示提示、距離與角度）。量測結果會以紅色標註留在圖上，可用 U 復原，也會隨匯出圖片 / 列印一起輸出。</p>
@@ -1300,6 +1619,9 @@ function markupDXF() {
     else if (m.type === 'dist') { poly(m.pts, false); text([(m.pts[0][0] + m.pts[1][0]) / 2, (m.pts[0][1] + m.pts[1][1]) / 2], hNow, m.label); }
     else if (m.type === 'text') text(m.pts[0], m.h, m.text);
     else if (m.type === 'id') text(m.pts[0], hNow, m.label);
+    else if (m.type === 'chain' || m.type === 'path') { poly(m.pts, false); for (const sg of (m.segs || [])) if (m.segs.length > 1) text([sg[0], sg[1]], hNow, sg[2]); const e = m.pts[m.pts.length - 1]; text(e, hNow, m.label); }
+    else if (m.type === 'olen') text(m.pts[0], hNow, m.label);
+    else if (m.type === 'pt') { g(0, 'POINT'); g(8, 'MARKUP'); g(10, N(m.pts[0][0] + ox)); g(20, N(m.pts[0][1] + oy)); g(30, 0); text([m.pts[0][0] + hNow, m.pts[0][1] + hNow], hNow, m.label); }
   }
   g(0, 'ENDSEC'); g(0, 'EOF');
   return out.join('\r\n') + '\r\n';

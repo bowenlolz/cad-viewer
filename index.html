@@ -67,6 +67,12 @@
     <symbol id="i-prompt" viewBox="0 0 16 16"><path d="M2 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 12.5h6" stroke="currentColor" stroke-width="1.6"/></symbol>
     <symbol id="i-theme" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="#212830" stroke="#9fb3c8"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="#fff"/></symbol>
     <symbol id="i-new" viewBox="0 0 16 16"><path d="M3 1.5h7l3 3v10H3z" fill="#fff" stroke="#556"/><path d="M10 1.5v3h3" fill="none" stroke="#556"/></symbol>
+    <symbol id="i-mea" viewBox="0 0 16 16"><path d="M1.5 13 6 6l4 4 4.5-7" fill="none" stroke="#e8343a" stroke-width="1.7" stroke-linejoin="round"/><g fill="#fff" stroke="#e8343a" stroke-width="1.1"><circle cx="1.8" cy="13" r="1.4"/><circle cx="6" cy="6" r="1.4"/><circle cx="10" cy="10" r="1.4"/><circle cx="14.3" cy="3.2" r="1.4"/></g></symbol>
+    <symbol id="i-olen" viewBox="0 0 16 16"><path d="M2 12.5C5 12.5 5 4 9 4s4 6 5.5 6" fill="none" stroke="#2fb2ef" stroke-width="2.2" stroke-linecap="round"/><path d="M1.5 15h13" stroke="#e8343a" stroke-width="1.3"/><path d="M1.5 13.6v2.8M14.5 13.6v2.8" stroke="#e8343a" stroke-width="1.3"/></symbol>
+    <symbol id="i-plen" viewBox="0 0 16 16"><path d="M1.5 13.5C4 13.5 4.5 3 8.5 3s3.5 9 6 9" fill="none" stroke="#8a95a3" stroke-width="1.6"/><path d="M4.4 8.6C5.4 5 6.5 3 8.5 3s3 3.3 3.8 6" fill="none" stroke="#e8343a" stroke-width="2.4" stroke-linecap="round"/><circle cx="4.4" cy="8.6" r="1.6" fill="#fff" stroke="#e8343a"/><circle cx="12.3" cy="9" r="1.6" fill="#fff" stroke="#e8343a"/></symbol>
+    <symbol id="i-pt" viewBox="0 0 16 16"><path d="M8 15s5-5.2 5-9A5 5 0 0 0 3 6c0 3.8 5 9 5 9z" fill="#e8343a"/><circle cx="8" cy="6" r="2" fill="#fff"/></symbol>
+    <symbol id="i-ptlist" viewBox="0 0 16 16"><rect x="1.5" y="2" width="13" height="12" fill="#fff" stroke="#556"/><path d="M1.5 5.5h13M1.5 8.5h13M1.5 11.5h13M5.5 2v12" stroke="#9aa"/><path d="M3.5 4.4s1.3-1.3 1.3-2.3a1.3 1.3 0 0 0-2.6 0c0 1 1.3 2.3 1.3 2.3z" fill="#e8343a"/></symbol>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="M2.5 8.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </defs>
 </svg>
 <div id="app">
@@ -109,6 +115,13 @@
 
   <div id="ribbon">
     <div class="rpanels on" data-rp="home">
+      <section class="rpanel main"><div class="rbody">
+        <button class="rb lg" data-cmd="MEA"><svg><use href="#i-mea"/></svg><span>量長度</span></button>
+        <button class="rb lg" data-cmd="OLEN"><svg><use href="#i-olen"/></svg><span>物件長度</span></button>
+        <button class="rb lg" data-cmd="PLEN"><svg><use href="#i-plen"/></svg><span>沿線長度</span></button>
+        <button class="rb lg" data-cmd="PT"><svg><use href="#i-pt"/></svg><span>點位</span></button>
+        <button class="rb lg" data-cmd="PTLIST"><svg><use href="#i-ptlist"/></svg><span>點位表</span></button>
+      </div><div class="rtitle">量長度 / 點位</div></section>
       <section class="rpanel"><div class="rbody">
         <button class="rb lg" data-cmd="OPEN"><svg><use href="#i-open"/></svg><span>開啟</span></button>
         <div class="rcol">
@@ -124,13 +137,12 @@
           <button class="rb sm" data-cmd="ZOOM P"><svg><use href="#i-zoomp"/></svg><span>前一個</span></button>
         </div></div><div class="rtitle">導覽</div></section>
       <section class="rpanel"><div class="rbody">
-        <button class="rb lg" data-cmd="DIST"><svg><use href="#i-dist"/></svg><span>距離</span></button>
         <button class="rb lg" data-cmd="AREA"><svg><use href="#i-area"/></svg><span>面積</span></button>
         <div class="rcol">
-          <button class="rb sm" data-cmd="ID"><svg><use href="#i-id"/></svg><span>點座標</span></button>
-          <button class="rb sm" data-cmd="LIST"><svg><use href="#i-list"/></svg><span>列示</span></button>
+          <button class="rb sm" data-cmd="DIST"><svg><use href="#i-dist"/></svg><span>距離</span></button>
           <button class="rb sm" data-cmd="TLEN"><svg><use href="#i-tlen"/></svg><span>長度統計</span></button>
-        </div></div><div class="rtitle">量測</div></section>
+          <button class="rb sm" data-cmd="LIST"><svg><use href="#i-list"/></svg><span>列示</span></button>
+        </div></div><div class="rtitle">查詢</div></section>
       <section class="rpanel"><div class="rbody">
         <button class="rb lg" data-cmd="LAYER"><svg><use href="#i-layers"/></svg><span>圖層性質</span></button>
         <div class="rcol wide">
@@ -235,6 +247,14 @@
       <canvas id="cv"></canvas>
       <canvas id="ov"></canvas>
       <div id="vtitle">[-][俯視][2D 線架構]</div>
+      <div id="quickbar" role="toolbar" aria-label="量長度與點位">
+        <button data-cmd="MEA" title="量長度 (MEA)"><svg><use href="#i-mea"/></svg><span>量長度</span></button>
+        <button data-cmd="OLEN" title="物件長度 (OLEN)"><svg><use href="#i-olen"/></svg><span>物件長度</span></button>
+        <button data-cmd="PLEN" title="沿線長度 (PLEN)"><svg><use href="#i-plen"/></svg><span>沿線</span></button>
+        <button data-cmd="PT" title="點位 (PT)"><svg><use href="#i-pt"/></svg><span>點位</span></button>
+        <button data-cmd="PTLIST" title="點位表 (PTLIST)"><svg><use href="#i-ptlist"/></svg><span>點位表</span></button>
+        <button data-cmd="U" title="復原標註 (U)"><svg><use href="#i-undo"/></svg><span>復原</span></button>
+      </div>
       <button id="viewcube" data-cmd="ZOOM E" title="主視圖（縮放實際範圍）">
         <span class="vc-n">北</span><span class="vc-e">東</span><span class="vc-s">南</span><span class="vc-w">西</span><span class="vc-face">上</span>
       </button>
@@ -246,6 +266,11 @@
       </div>
       <div id="cmdwin">
         <div id="cmdhist" aria-live="polite"></div>
+        <div id="actbar" hidden>
+          <button data-act="done" class="ab primary"><svg><use href="#i-check"/></svg>完成</button>
+          <button data-act="undo" class="ab"><svg><use href="#i-undo"/></svg>復原上一點</button>
+          <button data-act="cancel" class="ab">取消</button>
+        </div>
         <div id="cmdsug" hidden></div>
         <div id="cmdline">
           <button class="cbtn" id="cmdHistBtn" title="展開歷程 (F2)"><svg><use href="#i-chev"/></svg></button>
@@ -268,9 +293,10 @@
           <div class="st-right">
             <h2>快速入門</h2>
             <div class="st-cards">
+              <div class="st-card hl"><b>量長度</b><span>點選連續量測，每段與合計標在圖上；也能點管線直接得到長度，或沿著彎曲管線量兩點間長度。</span></div>
+              <div class="st-card hl"><b>點位</b><span>點選標示 P1、P2… 的 E / N 座標，點位表可複製到 Excel、匯出 CSV，TWD97 圖面可開 Google 地圖。</span></div>
               <div class="st-card"><b>瀏覽</b><span>滾輪縮放、中鍵拖曳平移、雙按中鍵看全圖。手機兩指縮放、單指平移。</span></div>
               <div class="st-card"><b>指令</b><span>直接打 DI、AA、LA、Z E… 會自動建議指令，Enter 或空白鍵執行。</span></div>
-              <div class="st-card"><b>量測</b><span>距離、面積會換算 m、台尺、m²、坪，鎖點到端點、中點、交點。</span></div>
               <div class="st-card"><b>統計</b><span>TLEN 依圖層統計長度面積，BCOUNT 算圖塊數量，可複製到 Excel。</span></div>
               <div class="st-card"><b>標註</b><span>紅線、修訂雲形、文字註記，可列印、匯出 PNG 或同座標 DXF。</span></div>
               <div class="st-card"><b>中文</b><span>Big5 / UTF-8 自動判斷；有亂碼時在狀態列切換編碼。</span></div>
