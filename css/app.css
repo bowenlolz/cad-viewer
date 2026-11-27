@@ -159,7 +159,7 @@ body.rib-min.rib-pop #ribbon { display: block; position: absolute; left: 0; righ
 .st-ios { margin-top: 18px; padding: 10px 12px; border: 1px solid #3a4453; border-left: 3px solid #f5a623; background: rgba(255,255,255,.04); font-size: 12.5px; line-height: 1.6; color: var(--tx2); }
 .st-ios b { display: block; color: #fff; margin-bottom: 2px; }
 .st-ios svg { vertical-align: -2px; margin: 0 2px; }
-.st-link { background: none; border: 0; color: var(--acc2); padding: 0; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.st-link { margin-top: 14px; display: inline-block; background: none; border: 0; color: var(--acc2); padding: 0; font-size: 13px; text-decoration: underline; cursor: pointer; }
 .st-right { flex: 1 1 420px; min-width: 0; }
 .st-right h2 { font-size: 15px; font-weight: 600; color: var(--tx2); margin: 6px 0 14px; letter-spacing: .03em; }
 .st-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
@@ -206,6 +206,25 @@ body.rib-min.rib-pop #ribbon { display: block; position: absolute; left: 0; righ
 .ab.primary { background: var(--acc); border-color: var(--acc); font-weight: 600; }
 .ab:hover { filter: brightness(1.12); }
 .maplink { color: var(--acc2); }
+
+/* GPS */
+#gpschip { position: absolute; left: 50%; transform: translateX(-50%); top: 96px; z-index: 13; display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 10px; background: rgba(30,60,110,.95); border: 1px solid #4f8ee8; border-radius: 20px; box-shadow: 0 2px 10px rgba(0,0,0,.4); white-space: nowrap; max-width: calc(100% - 16px); }
+#gpschip svg { width: 16px; height: 16px; flex: none; }
+#gpschip .gtxt { font-size: 12px; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+#gpschip button { height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid #6ea2f0; background: #24508f; color: #fff; font-size: 12px; flex: none; }
+#gpschip button.on, #gpschip button[data-g="pt"] { background: #2f80ed; }
+/* 最近檔案 */
+.st-h { font-size: 13px; font-weight: 600; color: var(--tx2); margin: 22px 0 8px; }
+#recentList { display: flex; flex-direction: column; gap: 4px; }
+.rc-item { display: flex; align-items: center; gap: 10px; padding: 8px 6px 8px 10px; background: rgba(255,255,255,.04); border: 1px solid #3a4453; border-radius: 3px; cursor: pointer; }
+.rc-item:hover { background: rgba(6,150,215,.18); border-color: var(--acc); }
+.rc-item > svg { width: 20px; height: 20px; flex: none; }
+.rc-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rc-t b { font-weight: 600; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.rc-t span { color: var(--tx3); font-size: 11.5px; }
+.rc-x { width: 28px; height: 28px; border: 0; background: none; color: var(--tx3); font-size: 16px; border-radius: 2px; flex: none; }
+.rc-x:hover { background: #c42b1c; color: #fff; }
+.rc-empty { color: var(--tx3); font-size: 12.5px; line-height: 1.6; }
 
 /* 動態輸入 / 鎖點提示 */
 #dyntip { position: absolute; z-index: 11; pointer-events: none; background: rgba(48,56,68,.95); border: 1px solid #6c7a92; color: #fff; padding: 3px 7px; font-size: 12px; white-space: nowrap; box-shadow: 0 2px 6px rgba(0,0,0,.4); }
@@ -315,6 +334,8 @@ body.rib-min.rib-pop #ribbon { display: block; position: absolute; left: 0; righ
   #viewcube { width: 70px; height: 70px; right: 6px; top: 6px; transform: scale(.8); transform-origin: top right; }
   #navbar { right: 6px; top: 72px; }
   #vtitle { display: none; }
+  #gpschip { top: 78px; }
+  #gpschip .gtxt { max-width: 34vw; }
   #quickbar { top: 6px; left: 6px; right: 92px; overflow-x: auto; scrollbar-width: none; }
   #quickbar button { min-width: 50px; }
   #coords { min-width: 0; }

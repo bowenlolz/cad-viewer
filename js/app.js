@@ -96,6 +96,19 @@ export function tm2ToLatLon(E, N, lon0 = 121) {
   const lon = lon0 * Math.PI / 180 + (D - (1 + 2 * T1 + C1) * D ** 3 / 6 + (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * e2p + 24 * T1 * T1) * D ** 5 / 120) / cf;
   return [lat * 180 / Math.PI, lon * 180 / Math.PI];
 }
+// WGS84 經緯度 → TWD97 TM2（GPS 用）
+export function latLonToTM2(lat, lon, lon0 = 121) {
+  const a = 6378137, f = 1 / 298.257222101, k0 = 0.9999, dx = 250000;
+  const e2 = 2 * f - f * f, ep2 = e2 / (1 - e2), e4 = e2 * e2, e6 = e4 * e2;
+  const p = lat * Math.PI / 180, l = (lon - lon0) * Math.PI / 180;
+  const sp = Math.sin(p), cp = Math.cos(p), tp = Math.tan(p);
+  const N = a / Math.sqrt(1 - e2 * sp * sp), T = tp * tp, C = ep2 * cp * cp, A = cp * l;
+  const M = a * ((1 - e2 / 4 - 3 * e4 / 64 - 5 * e6 / 256) * p - (3 * e2 / 8 + 3 * e4 / 32 + 45 * e6 / 1024) * Math.sin(2 * p)
+    + (15 * e4 / 256 + 45 * e6 / 1024) * Math.sin(4 * p) - (35 * e6 / 3072) * Math.sin(6 * p));
+  const E = dx + k0 * N * (A + (1 - T + C) * A ** 3 / 6 + (5 - 18 * T + T * T + 72 * C - 58 * ep2) * A ** 5 / 120);
+  const Nn = k0 * (M + N * tp * (A * A / 2 + (5 - T + 9 * C + 4 * C * C) * A ** 4 / 24 + (61 - 58 * T + T * T + 600 * C - 330 * ep2) * A ** 6 / 720));
+  return [E, Nn];
+}
 export const isTWD97 = (Em, Nm) => Em > 140000 && Em < 360000 && Nm > 2400000 && Nm < 2820000;
 export const wx = (x) => x + (S.D ? S.D.origin[0] : 0);
 export const wy = (y) => y + (S.D ? S.D.origin[1] : 0);
@@ -133,6 +146,7 @@ export async function loadBuffer() {
     const copy = f.buf.slice(0);
     const m = await callWorker({ type: 'open', buf: copy, name: f.name, encoding: settings.encoding }, [copy]);
     setDoc(m.res);
+    recentSave(f);
     const D = S.D;
     const sec = ((performance.now() - t0) / 1000).toFixed(1);
     msg(`已開啟 ${f.name}（${(f.size / 1048576).toFixed(2)} MB，${D.ents.length.toLocaleString()} 個物件，${D.layers.length} 個圖層，${sec} 秒）`, 'res');
@@ -145,6 +159,65 @@ export async function loadBuffer() {
   }
 }
 const unitLabel = (u) => ({ mm: '公釐 mm', cm: '公分 cm', m: '公尺 m', in: '英吋', ft: '英尺' }[u]);
+
+// ---------------------------------------------------------------- 最近開啟的檔案（存在本機 IndexedDB）
+const RECENT_MAX = 8, RECENT_MAX_BYTES = 400 * 1048576, RECENT_FILE_MAX = 150 * 1048576;
+let idbP = null;
+function idb() {
+  if (!idbP) idbP = new Promise((res, rej) => {
+    if (!('indexedDB' in window)) { rej(new Error('no idb')); return; }
+    const r = indexedDB.open('cadv', 1);
+    r.onupgradeneeded = () => { const db = r.result; db.createObjectStore('meta', { keyPath: 'key' }); db.createObjectStore('data', { keyPath: 'key' }); };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  return idbP;
+}
+function idbReq(store, mode, fn) {
+  return idb().then(db => new Promise((res, rej) => {
+    const t = db.transaction(store, mode);
+    const req = fn(t.objectStore(store));
+    t.oncomplete = () => res(req ? req.result : undefined);
+    t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  }));
+}
+export async function recentList() {
+  try { const all = await idbReq('meta', 'readonly', st => st.getAll()); return (all || []).sort((a, b) => b.t - a.t); } catch { return []; }
+}
+async function recentSave(f) {
+  if (f.size > RECENT_FILE_MAX) return;
+  try {
+    const key = f.name + '|' + f.size;
+    await idbReq('data', 'readwrite', st => st.put({ key, buf: f.buf.slice(0) }));
+    await idbReq('meta', 'readwrite', st => st.put({ key, name: f.name, size: f.size, t: Date.now() }));
+    // 超過數量或容量就刪最舊的
+    const list = await recentList();
+    let total = 0;
+    for (let i = 0; i < list.length; i++) {
+      total += list[i].size;
+      if (i >= RECENT_MAX || total > RECENT_MAX_BYTES) await recentDelete(list[i].key);
+    }
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { });
+  } catch { }
+  renderRecent();
+}
+export async function recentDelete(key) {
+  try { await idbReq('data', 'readwrite', st => st.delete(key)); await idbReq('meta', 'readwrite', st => st.delete(key)); } catch { }
+}
+export async function recentOpen(key) {
+  const rec = await idbReq('data', 'readonly', st => st.get(key)).catch(() => null);
+  const meta = (await recentList()).find(m => m.key === key);
+  if (!rec || !meta) { msg('找不到這個檔案，可能已被系統清除，請重新開啟。', 'err'); await recentDelete(key); renderRecent(); return; }
+  S.file = { name: meta.name, size: meta.size, buf: rec.buf };
+  await loadBuffer();
+}
+export async function renderRecent() {
+  const el = $('#recentList'); if (!el) return;
+  const list = await recentList();
+  if (!list.length) { el.innerHTML = '<div class="rc-empty">開啟過的圖檔會列在這裡，下次一鍵開啟（不需網路）。</div>'; return; }
+  const day = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  el.innerHTML = list.map(m => `<div class="rc-item" data-key="${esc(m.key)}"><svg><use href="#i-new"/></svg><div class="rc-t"><b>${esc(m.name)}</b><span>${(m.size / 1048576).toFixed(2)} MB · ${day(m.t)}</span></div><button class="rc-x" data-del="${esc(m.key)}" title="從清單移除">×</button></div>`).join('');
+}
 
 // ---------------------------------------------------------------- 圖檔索引
 function setDoc(D) {
@@ -605,6 +678,7 @@ export function drawOverlay() {
     c.strokeRect(Math.min(x0, x1) + .5, Math.min(y0, y1) + .5, Math.abs(x1 - x0), Math.abs(y1 - y0));
     c.setLineDash([]);
   }
+  if (S.gps && S.D) drawGps(c);
   drawUCS(c, H, T);
   const tip = $('#snaptip');
   if (S.mouse && !S.touch) {
@@ -656,6 +730,22 @@ function drawDynTip() {
   const r = el.getBoundingClientRect();
   el.style.left = Math.min(S.W - r.width - 4, sx + 20) + 'px';
   el.style.top = Math.min(S.H - r.height - 50, sy + 20) + 'px';
+}
+function drawGps(c) {
+  const g = S.gps;
+  const [x, y] = toScreen(g.x, g.y);
+  const r = Math.max(8, g.acc / UNIT_M[S.units] * S.view.s);
+  c.save();
+  c.fillStyle = 'rgba(47,128,237,.16)'; c.strokeStyle = 'rgba(47,128,237,.6)'; c.lineWidth = 1;
+  c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); c.stroke();
+  if (g.heading != null && !isNaN(g.heading)) {
+    const h = (g.heading - 90) * Math.PI / 180;
+    c.fillStyle = 'rgba(47,128,237,.5)';
+    c.beginPath(); c.moveTo(x, y); c.arc(x, y, 34, h - 0.45, h + 0.45); c.closePath(); c.fill();
+  }
+  c.fillStyle = '#2f80ed'; c.strokeStyle = '#fff'; c.lineWidth = 3;
+  c.beginPath(); c.arc(x, y, 8, 0, Math.PI * 2); c.fill(); c.stroke();
+  c.restore();
 }
 function drawUCS(c, H, T) {
   const x = 14, y = H - 14, L = 34;
@@ -737,6 +827,14 @@ export function drawMarkups(c, v, W, H, T, scale = 1) {
       }
       const end = nodes[nodes.length - 1];
       label(c, end[0] + 12 * scale, end[1] - 16 * scale, m.label, col, scale, 'left');
+    } else if (m.type === 'sta') {
+      const [a, q] = sp;
+      c.setLineDash([5 * scale, 4 * scale]); c.lineWidth = 1.5 * scale;
+      c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(q[0], q[1]); c.stroke(); c.setLineDash([]);
+      c.beginPath(); c.arc(q[0], q[1], 4 * scale, 0, Math.PI * 2); c.fill();
+      c.lineWidth = 2 * scale;
+      c.beginPath(); c.moveTo(a[0] - 7 * scale, a[1]); c.lineTo(a[0] + 7 * scale, a[1]); c.moveTo(a[0], a[1] - 7 * scale); c.lineTo(a[0], a[1] + 7 * scale); c.stroke();
+      label(c, a[0] + 12 * scale, a[1] - 22 * scale, m.label, col, scale, 'left');
     } else if (m.type === 'olen') {
       const [a] = sp;
       c.beginPath(); c.arc(a[0], a[1], 3.5 * scale, 0, Math.PI * 2); c.fill();
@@ -1119,5 +1217,6 @@ if (S.ios) {
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => { });
 }
+renderRecent();
 msg('CAD 看圖 已就緒。開啟 DWG / DXF 後直接輸入指令，F1 看說明。');
 setPrompt('指令:');
