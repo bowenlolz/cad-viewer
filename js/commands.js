@@ -496,11 +496,24 @@ function bindPointer() {
       lastMidClick = now;
     }
     down = { sx, sy, btn: e.button, moved: false, touch: isTouch, view: { ...S.view } };
+    clearTimeout(longTimer);
+    if (isTouch && !pending && S.D) {
+      const d0 = down;
+      longTimer = setTimeout(() => {
+        if (down !== d0 || d0.moved || ptrs.size !== 1) return;
+        const ent = pickEnt(sx, sy);
+        if (ent < 0) return;
+        d0.long = true;
+        S.sel.clear(); S.sel.add(ent); updateSelectionUI(); showPalette(true);
+        if (navigator.vibrate) navigator.vibrate(15);
+      }, 550);
+    }
     if (e.button === 1 || S.panMode) A.viewEl.classList.add('panning');
   });
   el.addEventListener('pointermove', (e) => {
     const [sx, sy] = local(e);
     if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { sx, sy });
+    if (ptrs.size >= 2) clearTimeout(longTimer);
     if (pinch && ptrs.size >= 2) {
       const [a, b] = [...ptrs.values()];
       const d = Math.hypot(a.sx - b.sx, a.sy - b.sy), mx = (a.sx + b.sx) / 2, my = (a.sy + b.sy) / 2;
@@ -545,7 +558,8 @@ function bindPointer() {
     A.viewEl.classList.remove('panning');
     if (pinch) { if (ptrs.size < 2) { pinch = null; down = null; } return; }
     const d = down; down = null;
-    if (!d) return;
+    clearTimeout(longTimer);
+    if (!d || d.long) return;
     const [sx, sy] = local(e);
     if (d.moved) {
       if (S.winSel) {
@@ -592,7 +606,7 @@ function bindPointer() {
     updateCoords();
   }, { passive: false });
 }
-let pvTimer = 0;
+let pvTimer = 0, longTimer = 0;
 function pushViewDebounced(v) { clearTimeout(pvTimer); pvTimer = setTimeout(() => { S.viewStack.push(v); }, 0); }
 
 function onClick(sx, sy, e, touch) {
@@ -1128,7 +1142,7 @@ function helpDialog() {
     <p>跟 AutoCAD 一樣：直接用鍵盤打指令縮寫，按 <code>Enter</code> 或 <code>空白鍵</code> 執行；空白鍵在指令列空著時會重複上一個指令。<code>Esc</code> 取消。點滑鼠右鍵等於 Enter。</p>
     <p><b>介面</b>：上方功能區分「常用、註解、檢視、輸出、說明」頁籤，雙按頁籤或按右側箭頭可縮小功能區。指令列浮在繪圖區下方，打字時會自動建議指令（可打中文搜尋，例如「面積」），↑↓ 選擇、Tab 或 Enter 執行。</p>
     <p><b>滑鼠</b>：滾輪縮放、按住中鍵拖曳平移、雙按中鍵縮放到實際範圍。左鍵點物件可選取；由左往右框選＝完全框住才選（藍色），由右往左＝碰到就選（綠色虛線）。雙按物件開啟特性。</p>
-    <p><b>手機 / 平板</b>：單指拖曳平移、兩指縮放、點一下選取。量測時點一下放點，會自動鎖點到端點、中點、交點等。</p>
+    <p><b>手機 / 平板</b>：單指拖曳平移、兩指縮放、點一下選取、<b>長按物件</b>看特性。iPhone / iPad 匯出的檔案會出現分享表單，選「儲存到檔案」即可。量測時點一下放點，會自動鎖點到端點、中點、交點等。</p>
     <p><b>輸入座標</b>：要求指定點時可打 <code>x,y</code>（絕對座標）、<code>@dx,dy</code>（相對座標）、<code>@距離&lt;角度</code>，或直接打一個數字沿游標方向。</p>
     <h3>量測與單位</h3>
     <p>距離與面積會同時顯示圖面單位，以及換算的公尺、台尺、平方公尺、坪。圖面單位會從圖檔判斷，圖檔沒設定時依圖面大小推測，可在狀態列「單位」修改。</p>
@@ -1175,7 +1189,12 @@ function exportDialog(mode) {
     const canvas = renderImage(range, color, withMk, lwt, res);
     if (!canvas) return;
     if (isPrint) printCanvas(canvas, ori);
-    else canvas.toBlob((b) => { download(b, S.file.name.replace(/\.(dwg|dxf)$/i, '') + '.png'); msg(`已匯出 PNG（${canvas.width}×${canvas.height}）。`, 'res'); }, 'image/png');
+    else canvas.toBlob((b) => {
+      const w = canvas.width, h = canvas.height;
+      canvas.width = canvas.height = 0; // 釋放記憶體（iOS 很重要）
+      if (!b) { msg('匯出失敗：圖片太大，請改用較低解析度。', 'err'); return; }
+      download(b, S.file.name.replace(/\.(dwg|dxf)$/i, '') + '.png'); msg(`已匯出 PNG（${w}×${h}）。`, 'res');
+    }, 'image/png');
   };
 }
 function renderImage(range, color, withMk, lwt, res) {
@@ -1193,7 +1212,8 @@ function renderImage(range, color, withMk, lwt, res) {
     W = Math.round(S.W * k); H = Math.round(S.H * k);
     v = { cx: S.view.cx, cy: S.view.cy, s: S.view.s * k };
   }
-  if (W * H > 40e6) { const f = Math.sqrt(40e6 / (W * H)); W = Math.round(W * f); H = Math.round(H * f); v.s *= f; }
+  const maxPx = S.ios ? 16e6 : 40e6; // iOS canvas 上限 16,777,216 像素
+  if (W * H > maxPx) { const f = Math.sqrt(maxPx / (W * H)); W = Math.floor(W * f); H = Math.floor(H * f); v.s *= f; }
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const cx = c.getContext('2d');
   const T = color === 'mono' ? THEMES.print : color === 'light' ? THEMES.light : theme();
@@ -1204,15 +1224,38 @@ function renderImage(range, color, withMk, lwt, res) {
 }
 function printCanvas(canvas, ori) {
   const url = canvas.toDataURL('image/png');
+  canvas.width = canvas.height = 0;
   const area = A.$('#printArea');
   const o = ori === 'auto' ? (canvas.width >= canvas.height ? 'landscape' : 'portrait') : ori;
   area.innerHTML = `<style>@page{size:${o};margin:8mm}</style><img src="${url}" alt="列印">`;
   const img = area.querySelector('img');
-  const go = () => { try { window.print(); } catch { msg('此環境無法列印，請改用「匯出圖片」。', 'err'); } };
+  const go = () => {
+    try { window.print(); } catch { msg('此環境無法列印，請改用「匯出圖片」。', 'err'); }
+    if (S.ios) msg('iPhone / iPad：在列印畫面用兩指放大預覽，再按分享可存成 PDF。');
+  };
   if (img.complete) setTimeout(go, 50); else img.onload = () => setTimeout(go, 50);
 }
 
 function download(blob, name) {
+  // iPhone / iPad：用分享表單存到「檔案」或「照片」（需要使用者再點一下）
+  if (S.ios && navigator.canShare) {
+    const type = blob.type || (name.endsWith('.png') ? 'image/png' : 'application/octet-stream');
+    const file = new File([blob], name, { type });
+    if (navigator.canShare({ files: [file] })) {
+      const sizeTxt = blob.size > 1048576 ? (blob.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(blob.size / 1024)) + ' KB';
+      const d = dialog('檔案已準備好', `<p style="margin:0 0 6px">${esc(name)}（${sizeTxt}）</p><p class="small muted" style="margin:0">按「儲存 / 分享」後選「儲存到檔案」${type === 'image/png' ? '或「儲存影像」' : ''}。</p>`,
+        `<button class="btn" data-dl>直接下載</button><button class="btn" data-ok>儲存 / 分享</button>`, { width: 360 });
+      d.el.querySelector('[data-ok]').onclick = async () => {
+        try { await navigator.share({ files: [file], title: name }); d.close(); }
+        catch (e) { if (e && e.name !== 'AbortError') msg('分享失敗：' + e.message, 'err'); }
+      };
+      d.el.querySelector('[data-dl]').onclick = () => { anchorDownload(blob, name); d.close(); };
+      return;
+    }
+  }
+  anchorDownload(blob, name);
+}
+function anchorDownload(blob, name) {
   const a = document.createElement('a');
   const url = URL.createObjectURL(blob);
   a.href = url; a.download = name;

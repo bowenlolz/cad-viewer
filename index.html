@@ -9,7 +9,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="CAD 看圖">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -262,6 +263,7 @@
             <button class="st-open" data-cmd="OPEN"><svg><use href="#i-open"/></svg>開啟檔案…</button>
             <p class="st-note">DWG / DXF，圖檔只在這台裝置上處理，不會上傳。<br>也可以直接把檔案拖曳到這裡。</p>
             <button class="st-link" data-cmd="HELP">使用說明</button>
+            <div class="st-ios" id="iosHint" hidden><b>iPhone / iPad 安裝成 App</b><span>在 Safari 按下方「分享」<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 1v9M5 4l3-3 3 3M3 7v7h10V7" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>→「加入主畫面」，之後從主畫面開啟、沒網路也能用。</span></div>
           </div>
           <div class="st-right">
             <h2>快速入門</h2>

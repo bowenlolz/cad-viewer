@@ -27,7 +27,9 @@ kbd { font: 11px "Segoe UI", sans-serif; color: var(--tx3); }
 svg { flex: none; }
 :focus-visible { outline: 1px solid var(--acc2); outline-offset: -1px; }
 
-#app { position: fixed; inset: 0; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top, 0px); }
+#app { position: fixed; inset: 0; display: flex; flex-direction: column; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px); }
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+input, textarea, .ptab td:last-child, #cmdhist, .helpdoc { -webkit-user-select: text; user-select: text; }
 
 /* ---------- 標題列 ---------- */
 #appbar { flex: none; height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 0; background: var(--frame); position: relative; z-index: 40; }
@@ -153,6 +155,9 @@ body.rib-min.rib-pop #ribbon { display: block; position: absolute; left: 0; righ
 .st-open:hover { background: var(--acc2); }
 .st-open svg { width: 20px; height: 20px; }
 .st-note { color: var(--tx2); line-height: 1.7; font-size: 13px; margin: 14px 0; }
+.st-ios { margin-top: 18px; padding: 10px 12px; border: 1px solid #3a4453; border-left: 3px solid #f5a623; background: rgba(255,255,255,.04); font-size: 12.5px; line-height: 1.6; color: var(--tx2); }
+.st-ios b { display: block; color: #fff; margin-bottom: 2px; }
+.st-ios svg { vertical-align: -2px; margin: 0 2px; }
 .st-link { background: none; border: 0; color: var(--acc2); padding: 0; font-size: 13px; text-decoration: underline; cursor: pointer; }
 .st-right { flex: 1 1 420px; min-width: 0; }
 .st-right h2 { font-size: 15px; font-weight: 600; color: var(--tx2); margin: 6px 0 14px; letter-spacing: .03em; }
@@ -301,6 +306,9 @@ body.rib-min.rib-pop #ribbon { display: block; position: absolute; left: 0; righ
   .st-left { flex: 1 1 100%; }
   #cmdwin { bottom: 6px; width: calc(100% - 12px); }
 }
+/* iOS：輸入框字小於 16px 時 Safari 會自動放大整頁 */
+.ios input, .ios select, .ios textarea, .ios #cmdin { font-size: 16px !important; }
+.ios .search input { font-size: 16px !important; }
 @media (pointer: coarse) {
   .rb.sm { height: 30px; }
   .rb.ic { width: 36px; height: 30px; }

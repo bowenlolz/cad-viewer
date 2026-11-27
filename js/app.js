@@ -41,6 +41,7 @@ export const S = {
   viewStack: [],
   panMode: false,
   touch: matchMedia('(pointer: coarse)').matches,
+  ios: /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1),
   hover: -1, pendingInfo: null,
 };
 
@@ -1029,8 +1030,10 @@ export function renderPalette() {
 // ---------------------------------------------------------------- 尺寸
 function resize() {
   const r = viewEl.getBoundingClientRect();
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  S.W = Math.max(1, Math.round(r.width - 4)); S.H = Math.max(1, Math.round(r.height - 4));
+  S.W = Math.max(1, Math.round(r.width)); S.H = Math.max(1, Math.round(r.height));
+  // iOS 每個 canvas 上限約 1670 萬像素，且總記憶體有限：限制在 800 萬像素內
+  let dpr = Math.min(window.devicePixelRatio || 1, 3);
+  if (S.W * S.H * dpr * dpr > 8e6) dpr = Math.sqrt(8e6 / (S.W * S.H));
   S.dpr = dpr;
   for (const c of [cv, ov]) { c.width = Math.round(S.W * dpr); c.height = Math.round(S.H * dpr); }
   snapView = null;
@@ -1047,6 +1050,16 @@ window.__cadv = S;
 initCommands(app);
 
 // Service worker（離線使用）
+// iOS / iPadOS
+if (S.ios) {
+  document.documentElement.classList.add('ios');
+  // iOS 的「檔案」選取器不認得 .dwg，限制副檔名會讓檔案變灰無法選取
+  $('#fileIn').removeAttribute('accept');
+  // 防止 Safari 兩指縮放整個網頁
+  for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  if (!standalone) $('#iosHint').hidden = false;
+}
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => { });
 }
