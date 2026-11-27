@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>CAD 看圖 - DWG / DXF 檢視器</title>
+<meta name="description" content="免安裝的 DWG / DXF 看圖工具，AutoCAD 經典介面，圖檔只在裝置上處理不上傳。">
+<meta name="theme-color" content="#0a246a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CAD 看圖">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-app" viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="2" fill="#c00"/><path d="M4 11.5 8 4l4 7.5" stroke="#fff" stroke-width="1.6" fill="none"/><path d="M5.4 9h5.2" stroke="#fff" stroke-width="1.3"/></symbol>
+    <symbol id="i-open" viewBox="0 0 16 16"><path d="M1.5 3.5h4l1 1.5h7v8.5h-12z" fill="#f4d35e" stroke="#8a6d0b"/><path d="M1.5 13.5 4 7h11l-2.5 6.5z" fill="#fbe58f" stroke="#8a6d0b"/></symbol>
+    <symbol id="i-print" viewBox="0 0 16 16"><rect x="4" y="1.5" width="8" height="5" fill="#fff" stroke="#555"/><rect x="1.5" y="6" width="13" height="6" rx="1" fill="#bbb" stroke="#555"/><rect x="4" y="10" width="8" height="4.5" fill="#fff" stroke="#555"/><circle cx="12.3" cy="8" r=".8" fill="#2a2"/></symbol>
+    <symbol id="i-png" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" fill="#cfe8ff" stroke="#36c"/><path d="M2 13l4-5 3 3 2-2 3.5 4z" fill="#3a8a3a"/><circle cx="11" cy="5.5" r="1.4" fill="#f5b400"/></symbol>
+    <symbol id="i-dxf" viewBox="0 0 16 16"><path d="M2 1.5h9l3 3v10H2z" fill="#fff" stroke="#36c"/><text x="8" y="12" font-size="5.2" font-family="Arial" font-weight="700" text-anchor="middle" fill="#36c">DXF</text></symbol>
+    <symbol id="i-pan" viewBox="0 0 16 16"><path d="M5 14c-1.5-1.6-3-3.6-3.2-4.6-.2-.9.8-1.2 1.4-.6L5 10.5V3.2c0-.9 1.4-.9 1.4 0V8V2.2c0-.9 1.5-.9 1.5 0V8V2.8c0-.9 1.5-.9 1.5 0V8.2V4c0-.9 1.4-.9 1.4 0v5.5c0 2-.6 3.3-1.4 4.5z" fill="#fde7c8" stroke="#6b4a2b" stroke-width=".9" stroke-linejoin="round"/></symbol>
+    <symbol id="i-zoomrt" viewBox="0 0 16 16"><circle cx="6.5" cy="6.5" r="4.7" fill="#e8f4ff" stroke="#333" stroke-width="1.3"/><path d="M10 10l4.5 4.5" stroke="#333" stroke-width="2.2"/><path d="M4.3 6.5h4.4M6.5 4.3v4.4" stroke="#c00" stroke-width="1.3"/></symbol>
+    <symbol id="i-zoomw" viewBox="0 0 16 16"><circle cx="6.5" cy="6.5" r="4.7" fill="#e8f4ff" stroke="#333" stroke-width="1.3"/><path d="M10 10l4.5 4.5" stroke="#333" stroke-width="2.2"/><rect x="4" y="4.6" width="5" height="3.8" fill="none" stroke="#c00" stroke-dasharray="1.2 .8"/></symbol>
+    <symbol id="i-zoomp" viewBox="0 0 16 16"><circle cx="6.5" cy="6.5" r="4.7" fill="#e8f4ff" stroke="#333" stroke-width="1.3"/><path d="M10 10l4.5 4.5" stroke="#333" stroke-width="2.2"/><path d="M8.8 7.6A2.5 2.5 0 1 0 6.3 9" fill="none" stroke="#06a" stroke-width="1.2"/><path d="M4 7.6 6.3 9.2 4.6 10.6" fill="none" stroke="#06a" stroke-width="1.1"/></symbol>
+    <symbol id="i-zoome" viewBox="0 0 16 16"><circle cx="6.5" cy="6.5" r="4.7" fill="#e8f4ff" stroke="#333" stroke-width="1.3"/><path d="M10 10l4.5 4.5" stroke="#333" stroke-width="2.2"/><path d="M3.8 5.5V3.8h1.7M9.2 5.5V3.8H7.5M3.8 7.5v1.7h1.7M9.2 7.5v1.7H7.5" fill="none" stroke="#c00" stroke-width="1.1"/></symbol>
+    <symbol id="i-dist" viewBox="0 0 16 16"><path d="M1 11.5 11.5 1l3.5 3.5L4.5 15z" fill="#f6e27a" stroke="#7a6400"/><path d="M4 9.5l1 1M5.8 7.7l1.6 1.6M7.6 5.9l1 1M9.4 4.1l1.6 1.6" stroke="#7a6400"/></symbol>
+    <symbol id="i-area" viewBox="0 0 16 16"><path d="M2 13 3.5 4 9 2l5 5-3 7z" fill="#bde3bd" stroke="#2c6b2c"/><path d="M4 11l3-3M6 12l4.5-4.5M3.6 8.4 6 6" stroke="#2c6b2c" stroke-width=".8"/></symbol>
+    <symbol id="i-id" viewBox="0 0 16 16"><path d="M8 1v14M1 8h14" stroke="#333"/><circle cx="8" cy="8" r="2.4" fill="none" stroke="#c00" stroke-width="1.4"/><text x="12.6" y="5" font-size="5" font-family="Arial" font-weight="700" text-anchor="middle" fill="#06a">XY</text></symbol>
+    <symbol id="i-list" viewBox="0 0 16 16"><rect x="2" y="1.5" width="12" height="13" fill="#fff" stroke="#555"/><path d="M4 4.5h8M4 7h8M4 9.5h8M4 12h5" stroke="#36c"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 16 16"><path d="M8 2 15 5.5 8 9 1 5.5z" fill="#ffd966" stroke="#7a5c00"/><path d="M2.6 7.8 1 8.6l7 3.5 7-3.5-1.6-.8" fill="#9fd3ff" stroke="#1f5f99"/><path d="M2.6 10.8 1 11.6l7 3.5 7-3.5-1.6-.8" fill="#a8e6a3" stroke="#2c6b2c"/></symbol>
+    <symbol id="i-props" viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" fill="#fff" stroke="#555"/><rect x="1.5" y="1.5" width="13" height="3" fill="#36c"/><path d="M1.5 7.5h13M1.5 10.5h13M6 4.5v10" stroke="#999"/></symbol>
+    <symbol id="i-find" viewBox="0 0 16 16"><rect x="1.5" y="2" width="9" height="11" fill="#fff" stroke="#555"/><text x="6" y="10.2" font-size="7" font-family="Arial" font-weight="700" text-anchor="middle" fill="#333">A</text><circle cx="10.5" cy="9.5" r="2.8" fill="#e8f4ff" stroke="#333" stroke-width="1.1"/><path d="M12.6 11.6 15 14" stroke="#333" stroke-width="1.8"/></symbol>
+    <symbol id="i-redline" viewBox="0 0 16 16"><path d="M1.5 14 4 8l4 3 4.5-7" fill="none" stroke="#e00" stroke-width="1.8" stroke-linejoin="round"/><circle cx="1.5" cy="14" r="1.2" fill="#e00"/><circle cx="12.5" cy="4" r="1.2" fill="#e00"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 16 16"><path d="M3 11.5a1.6 1.6 0 0 1-.2-3.2 1.7 1.7 0 0 1 2-2.4 1.9 1.9 0 0 1 3.3-.6 1.8 1.8 0 0 1 3 .9 1.6 1.6 0 0 1 1.6 2.2 1.6 1.6 0 0 1-.7 3.1 1.6 1.6 0 0 1-2.8.6 1.6 1.6 0 0 1-2.8 0 1.6 1.6 0 0 1-3.4-.6z" fill="#fff0f0" stroke="#e00" stroke-width="1.1"/></symbol>
+    <symbol id="i-mktext" viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" fill="#fff" stroke="#e00" stroke-dasharray="2 1"/><text x="8" y="12" font-size="10" font-family="Arial" font-weight="700" text-anchor="middle" fill="#e00">A</text></symbol>
+    <symbol id="i-undo" viewBox="0 0 16 16"><path d="M5 4.5h5.5a3.5 3.5 0 0 1 0 7H6" fill="none" stroke="#06a" stroke-width="1.8"/><path d="M6.2 1.4 2.6 4.6 6.2 7.8z" fill="#06a"/></symbol>
+    <symbol id="i-erase" viewBox="0 0 16 16"><path d="M9.5 2 15 7.5 8.5 14H5L1 10z" fill="#f7c2d4" stroke="#8a2b4a"/><path d="M5 6.5 10.5 12" stroke="#8a2b4a"/><path d="M8.5 14H15" stroke="#555"/></symbol>
+    <symbol id="i-block" viewBox="0 0 16 16"><path d="M8 1.5 14.5 5v6.5L8 15l-6.5-3.5V5z" fill="#cfe2ff" stroke="#1f4f99"/><path d="M1.5 5 8 8.5 14.5 5M8 8.5V15" fill="none" stroke="#1f4f99"/><text x="11.8" y="15.4" font-size="6" font-family="Arial" font-weight="700" text-anchor="middle" fill="#c00">#</text></symbol>
+    <symbol id="i-tlen" viewBox="0 0 16 16"><text x="5.2" y="12" font-size="11" font-family="Arial" font-weight="700" text-anchor="middle" fill="#06a">Σ</text><path d="M9 13 15 4" stroke="#c00" stroke-width="1.6"/><circle cx="9" cy="13" r="1" fill="#c00"/><circle cx="15" cy="4" r="1" fill="#c00"/></symbol>
+    <symbol id="i-help" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" fill="#2b6cc4" stroke="#123f80"/><text x="8" y="11.6" font-size="10" font-family="Arial" font-weight="700" text-anchor="middle" fill="#fff">?</text></symbol>
+    <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" fill="#2b6cc4"/><rect x="7.1" y="7" width="1.8" height="5" fill="#fff"/><circle cx="8" cy="4.8" r="1.1" fill="#fff"/></symbol>
+    <symbol id="i-bulb-on" viewBox="0 0 16 16"><path d="M8 1.5a4.5 4.5 0 0 0-2.5 8.2V12h5V9.7A4.5 4.5 0 0 0 8 1.5z" fill="#ffe14d" stroke="#8a6d0b"/><rect x="5.6" y="12" width="4.8" height="2.6" fill="#aaa" stroke="#555"/></symbol>
+    <symbol id="i-bulb-off" viewBox="0 0 16 16"><path d="M8 1.5a4.5 4.5 0 0 0-2.5 8.2V12h5V9.7A4.5 4.5 0 0 0 8 1.5z" fill="#3c5a8a" stroke="#1b2b44"/><rect x="5.6" y="12" width="4.8" height="2.6" fill="#aaa" stroke="#555"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.2" fill="#ffc20e" stroke="#9a6a00"/><path d="M8 .8v2.4M8 12.8v2.4M.8 8h2.4M12.8 8h2.4M2.9 2.9l1.7 1.7M11.4 11.4l1.7 1.7M2.9 13.1l1.7-1.7M11.4 4.6l1.7-1.7" stroke="#e0a000" stroke-width="1.2"/></symbol>
+    <symbol id="i-snow" viewBox="0 0 16 16"><path d="M8 1v14M1.9 4.5l12.2 7M1.9 11.5l12.2-7" stroke="#3a7bd5" stroke-width="1.4"/><path d="M6.3 2.2 8 3.6l1.7-1.4M6.3 13.8 8 12.4l1.7 1.4" fill="none" stroke="#3a7bd5"/></symbol>
+    <symbol id="i-lock-open" viewBox="0 0 16 16"><path d="M10.5 7V4.5a2.5 2.5 0 0 1 5 0" fill="none" stroke="#777" stroke-width="1.4"/><rect x="2" y="7" width="9" height="7.5" rx="1" fill="#f2c94c" stroke="#8a6d0b"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 16 16"><path d="M5 7V4.6a3 3 0 0 1 6 0V7" fill="none" stroke="#777" stroke-width="1.4"/><rect x="3" y="7" width="10" height="7.5" rx="1" fill="#f2c94c" stroke="#8a6d0b"/></symbol>
+    <symbol id="i-close" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-opts" viewBox="0 0 16 16"><path d="M8 5.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zM6.9 1h2.2l.4 1.8 1.4.6 1.6-1 1.6 1.6-1 1.6.6 1.4 1.8.4v2.2l-1.8.4-.6 1.4 1 1.6-1.6 1.6-1.6-1-1.4.6-.4 1.8H6.9l-.4-1.8-1.4-.6-1.6 1-1.6-1.6 1-1.6-.6-1.4L.5 9.1V6.9l1.8-.4.6-1.4-1-1.6 1.6-1.6 1.6 1 1.4-.6z" fill="#9aa" stroke="#455" stroke-width=".7"/></symbol>
+  </defs>
+</svg>
+
+<div id="app">
+  <div id="titlebar">
+    <svg class="ic"><use href="#i-app"/></svg>
+    <span id="ttl">CAD 看圖 - [Drawing1.dwg]</span>
+    <span class="ttl-note">圖檔只在你的裝置上處理，不會上傳</span>
+  </div>
+
+  <nav id="menubar">
+    <div class="menu" data-menu="file"><span class="mlabel">檔案(<u>F</u>)</span>
+      <div class="drop">
+        <button data-cmd="OPEN">開啟舊檔(O)…<kbd>Ctrl+O</kbd></button>
+        <hr>
+        <button data-cmd="PLOT">列印 / 存成 PDF…<kbd>Ctrl+P</kbd></button>
+        <button data-cmd="PNGOUT">匯出圖片 PNG…</button>
+        <button data-cmd="DXFOUT">轉存完整 DXF（DWG 轉 DXF）</button>
+        <button data-cmd="MKDXF">匯出標註 DXF…</button>
+        <hr>
+        <button data-cmd="ABOUTFILE">圖檔資訊</button>
+      </div>
+    </div>
+    <div class="menu" data-menu="edit"><span class="mlabel">編輯(<u>E</u>)</span>
+      <div class="drop">
+        <button data-cmd="U">復原標註(U)<kbd>Ctrl+Z</kbd></button>
+        <button data-cmd="SELECTALL">全選<kbd>Ctrl+A</kbd></button>
+        <button data-cmd="DESELECT">取消選取<kbd>Esc</kbd></button>
+        <hr>
+        <button data-cmd="MKCLEAR">清除全部標註</button>
+      </div>
+    </div>
+    <div class="menu" data-menu="view"><span class="mlabel">檢視(<u>V</u>)</span>
+      <div class="drop">
+        <button data-cmd="REGEN">重生(R)</button>
+        <hr>
+        <button data-cmd="PAN">即時平移(P)</button>
+        <button data-cmd="ZOOM W">縮放視窗(W)</button>
+        <button data-cmd="ZOOM P">縮放前一個(P)</button>
+        <button data-cmd="ZOOM E">縮放實際範圍(E)<kbd>雙按中鍵</kbd></button>
+        <hr>
+        <button data-cmd="THEME dark">背景：黑底（AutoCAD）</button>
+        <button data-cmd="THEME gray">背景：深灰</button>
+        <button data-cmd="THEME light">背景：白底</button>
+        <button data-cmd="THEME blue">背景：工程藍晒</button>
+      </div>
+    </div>
+    <div class="menu" data-menu="tools"><span class="mlabel">工具(<u>T</u>)</span>
+      <div class="drop">
+        <button data-cmd="DIST">查詢距離(DI)</button>
+        <button data-cmd="AREA">查詢面積(AA)</button>
+        <button data-cmd="ID">點位座標(ID)</button>
+        <button data-cmd="LIST">列示物件(LI)</button>
+        <button data-cmd="TLEN">長度 / 面積統計(TLEN)</button>
+        <button data-cmd="BCOUNT">圖塊數量統計(BCOUNT)</button>
+        <button data-cmd="FIND">尋找文字(FIND)</button>
+        <hr>
+        <button data-cmd="LAYER">圖層性質管理員(LA)</button>
+        <button data-cmd="LAYOFF">關閉物件的圖層(LAYOFF)</button>
+        <button data-cmd="LAYISO">隔離物件的圖層(LAYISO)</button>
+        <button data-cmd="LAYUNISO">取消隔離(LAYUNISO)</button>
+        <button data-cmd="LAYON">開啟全部圖層(LAYON)</button>
+        <hr>
+        <button data-cmd="PROPERTIES">特性(PR)<kbd>Ctrl+1</kbd></button>
+        <button data-cmd="UNITS">圖面單位(UN)</button>
+        <button data-cmd="OPTIONS">選項(OP)…</button>
+      </div>
+    </div>
+    <div class="menu" data-menu="markup"><span class="mlabel">標註(<u>M</u>)</span>
+      <div class="drop">
+        <button data-cmd="RL">紅線(RL)</button>
+        <button data-cmd="REVCLOUD">修訂雲形(RC)</button>
+        <button data-cmd="MKT">文字註記(MKT)</button>
+        <hr>
+        <button data-cmd="U">復原標註(U)</button>
+        <button data-cmd="MKCLEAR">清除全部標註</button>
+        <button data-cmd="MKDXF">匯出標註 DXF…</button>
+      </div>
+    </div>
+    <div class="menu" data-menu="help"><span class="mlabel">說明(<u>H</u>)</span>
+      <div class="drop">
+        <button data-cmd="HELP">使用說明<kbd>F1</kbd></button>
+        <button data-cmd="ABOUT">關於</button>
+      </div>
+    </div>
+  </nav>
+
+  <div id="toolbars">
+    <div class="tbar" id="tb-std">
+      <i class="grip"></i>
+      <button class="tb" data-cmd="OPEN" title="開啟 (Ctrl+O)"><svg><use href="#i-open"/></svg></button>
+      <button class="tb" data-cmd="PLOT" title="列印 / PDF (Ctrl+P)"><svg><use href="#i-print"/></svg></button>
+      <button class="tb" data-cmd="PNGOUT" title="匯出圖片"><svg><use href="#i-png"/></svg></button>
+      <button class="tb" data-cmd="DXFOUT" title="轉存 DXF"><svg><use href="#i-dxf"/></svg></button>
+      <i class="sep"></i>
+      <button class="tb" data-cmd="PAN" title="即時平移 (P)"><svg><use href="#i-pan"/></svg></button>
+      <button class="tb" data-cmd="ZOOM RT" title="即時縮放（滾輪）"><svg><use href="#i-zoomrt"/></svg></button>
+      <button class="tb" data-cmd="ZOOM W" title="縮放視窗 (Z W)"><svg><use href="#i-zoomw"/></svg></button>
+      <button class="tb" data-cmd="ZOOM P" title="縮放前一個 (Z P)"><svg><use href="#i-zoomp"/></svg></button>
+      <button class="tb" data-cmd="ZOOM E" title="縮放實際範圍 (Z E)"><svg><use href="#i-zoome"/></svg></button>
+      <i class="sep"></i>
+      <button class="tb" data-cmd="DIST" title="距離 (DI)"><svg><use href="#i-dist"/></svg></button>
+      <button class="tb" data-cmd="AREA" title="面積 (AA)"><svg><use href="#i-area"/></svg></button>
+      <button class="tb" data-cmd="ID" title="點位座標 (ID)"><svg><use href="#i-id"/></svg></button>
+      <button class="tb" data-cmd="LIST" title="列示 (LI)"><svg><use href="#i-list"/></svg></button>
+      <button class="tb" data-cmd="TLEN" title="長度 / 面積統計 (TLEN)"><svg><use href="#i-tlen"/></svg></button>
+      <i class="sep"></i>
+      <button class="tb" data-cmd="PROPERTIES" title="特性 (Ctrl+1)"><svg><use href="#i-props"/></svg></button>
+      <button class="tb" data-cmd="FIND" title="尋找文字 (FIND)"><svg><use href="#i-find"/></svg></button>
+      <button class="tb" data-cmd="BCOUNT" title="圖塊數量統計 (BCOUNT)"><svg><use href="#i-block"/></svg></button>
+      <button class="tb" data-cmd="OPTIONS" title="選項 (OP)"><svg><use href="#i-opts"/></svg></button>
+      <button class="tb" data-cmd="HELP" title="說明 (F1)"><svg><use href="#i-help"/></svg></button>
+    </div>
+    <div class="tbar" id="tb-layers">
+      <i class="grip"></i>
+      <button class="tb" data-cmd="LAYER" title="圖層性質管理員 (LA)"><svg><use href="#i-layers"/></svg></button>
+      <div class="combo" id="layerCombo" tabindex="0">
+        <span class="cval" id="layerComboVal"><span class="muted">（尚未開啟圖檔）</span></span><span class="carrow">▼</span>
+        <div class="cdrop" id="layerDrop"></div>
+      </div>
+      <button class="tb" data-cmd="LAYUNISO" title="前一個圖層狀態 (LAYUNISO)"><svg><use href="#i-undo"/></svg></button>
+    </div>
+    <div class="tbar" id="tb-props">
+      <i class="grip"></i>
+      <div class="combo ro" title="顏色控制"><span class="cval" id="pcColor"><i class="sw" style="background:#fff"></i>ByLayer</span><span class="carrow">▼</span></div>
+      <div class="combo ro" title="線型控制"><span class="cval" id="pcLt"><i class="ltline"></i>ByLayer</span><span class="carrow">▼</span></div>
+      <div class="combo ro narrow" title="線寬控制"><span class="cval" id="pcLw"><i class="ltline"></i>ByLayer</span><span class="carrow">▼</span></div>
+    </div>
+  </div>
+
+  <div id="main">
+    <div class="tbar vert" id="tb-left">
+      <i class="grip"></i>
+      <button class="tb" data-cmd="RL" title="紅線 (RL)"><svg><use href="#i-redline"/></svg></button>
+      <button class="tb" data-cmd="REVCLOUD" title="修訂雲形 (RC)"><svg><use href="#i-cloud"/></svg></button>
+      <button class="tb" data-cmd="MKT" title="文字註記 (MKT)"><svg><use href="#i-mktext"/></svg></button>
+      <i class="sep"></i>
+      <button class="tb" data-cmd="U" title="復原標註 (U / Ctrl+Z)"><svg><use href="#i-undo"/></svg></button>
+      <button class="tb" data-cmd="MKCLEAR" title="清除全部標註"><svg><use href="#i-erase"/></svg></button>
+      <i class="sep"></i>
+      <button class="tb" data-cmd="LAYOFF" title="關閉物件的圖層 (LAYOFF)"><svg><use href="#i-bulb-off"/></svg></button>
+      <button class="tb" data-cmd="LAYISO" title="隔離物件的圖層 (LAYISO)"><svg><use href="#i-bulb-on"/></svg></button>
+      <button class="tb" data-cmd="LAYON" title="開啟全部圖層 (LAYON)"><svg><use href="#i-layers"/></svg></button>
+    </div>
+    <div id="view">
+      <canvas id="cv"></canvas>
+      <canvas id="ov"></canvas>
+      <div id="welcome">
+        <div class="wbox">
+          <div class="wtitle"><svg class="ic"><use href="#i-app"/></svg> CAD 看圖</div>
+          <p>開啟 AutoCAD 圖檔（DWG / DXF），檔案只在這台裝置上處理，不會上傳。</p>
+          <button class="btn primary" data-cmd="OPEN"><svg class="ic"><use href="#i-open"/></svg> 開啟 DWG / DXF 檔案</button>
+          <p class="muted small">也可以把檔案直接拖曳到這裡。中文 Big5 / UTF-8 會自動判斷。</p>
+          <div class="wkeys">
+            <span><kbd>滾輪</kbd> 縮放</span><span><kbd>中鍵拖曳</kbd> 平移</span><span><kbd>雙按中鍵</kbd> 實際範圍</span>
+            <span><kbd>DI</kbd> 距離</span><span><kbd>AA</kbd> 面積</span><span><kbd>LA</kbd> 圖層</span><span><kbd>F1</kbd> 說明</span>
+          </div>
+        </div>
+      </div>
+      <div id="snaptip" hidden></div>
+    </div>
+    <aside id="palette" hidden>
+      <div class="pal-title"><span>特性</span><button class="xbtn" data-close-palette title="關閉"><svg><use href="#i-close"/></svg></button></div>
+      <div class="pal-sel" id="palSel">未選取物件</div>
+      <div class="pal-body" id="palBody"></div>
+    </aside>
+  </div>
+
+  <div id="tabs">
+    <span class="tabnav">◀ ▶</span>
+    <button class="tab on" data-tab="model">模型</button>
+    <span id="layoutTabs"></span>
+  </div>
+
+  <div id="cmdwin">
+    <div id="cmdhist" aria-live="polite"></div>
+    <div id="cmdline"><span id="prompt">指令:</span><input id="cmdin" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go"></div>
+  </div>
+
+  <div id="statusbar">
+    <span id="coords">0.0000, 0.0000, 0.0000</span>
+    <button class="stog" data-tog="grid" title="格線 (F7)">格線</button>
+    <button class="stog" data-tog="ortho" title="正交 (F8)">正交</button>
+    <button class="stog on" data-tog="osnap" title="物件鎖點 (F3)">物件鎖點</button>
+    <button class="stog" data-tog="lwt" title="顯示線寬">線寬</button>
+    <span class="stog ro">模型</span>
+    <span class="sfill"></span>
+    <label class="ssel" title="圖面單位（量測換算用）">單位
+      <select id="unitSel">
+        <option value="mm">公釐 mm</option><option value="cm">公分 cm</option><option value="m">公尺 m</option><option value="in">英吋</option><option value="ft">英尺</option>
+      </select></label>
+    <label class="ssel" title="中文編碼（變更後重新讀取）">編碼
+      <select id="encSel">
+        <option value="auto">自動</option><option value="big5">Big5 繁中</option><option value="utf-8">UTF-8</option><option value="gbk">GBK 簡中</option><option value="none">不轉換</option>
+      </select></label>
+    <label class="ssel" title="背景">背景
+      <select id="themeSel">
+        <option value="dark">黑底</option><option value="gray">深灰</option><option value="light">白底</option><option value="blue">藍晒</option>
+      </select></label>
+  </div>
+</div>
+
+<div id="dlgLayer" class="dlg" hidden></div>
+<div id="dlgs"></div>
+<div id="loading" hidden><div class="lbox"><div class="spin"></div><div id="loadMsg">讀取中…</div></div></div>
+<div id="printArea"></div>
+<input type="file" id="fileIn" accept=".dwg,.dxf,.DWG,.DXF" hidden>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

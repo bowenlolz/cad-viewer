@@ -1,0 +1,1153 @@
+// 指令、輸入、對話方塊、匯出
+import {
+  S, settings, saveSettings, THEMES, msg, setPrompt, fmt, fmtN, lenText, areaText, lenShort, areaShort, wx, wy, UNIT_M,
+  openFile, loadBuffer, callWorker, loading, toScreen, toWorld, zoomTo, zoomExtents, pushView, zoomPrev,
+  requestRender, renderTo, theme, layerHidden, drawOverlay, drawMarkups, addMarkup, saveMarkups, curWorld,
+  pickEnt, entsInRect, findSnap, updateSelectionUI, refreshLayerUI, setLayer, renderPalette, typeName, entRows,
+  esc, setPendingProbe, layerRowHTML, bulgeArc,
+} from './app.js';
+
+const CANCEL = Symbol('cancel');
+let A; // app 參照
+let pending = null;   // 等待輸入 {kind, res, rej, opts}
+let busy = null;      // 執行中的指令名稱
+let lastCmd = '';
+const cmdHistory = [];
+let histPos = -1;
+
+export function initCommands(app) {
+  A = app;
+  setPendingProbe(() => !!(pending && (pending.kind === 'point')));
+  bindUI();
+  bindPointer();
+  bindKeys();
+  applySettingsUI();
+  if (!S.touch) setTimeout(() => A.cmdin.focus({ preventScroll: true }), 0);
+}
+
+// ================================================================ 輸入原語
+function ask(kind, prompt, opts = {}) {
+  setPrompt(prompt);
+  return new Promise((res, rej) => { pending = { kind, res, rej, opts }; drawOverlay(); });
+}
+const getPoint = (prompt, opts) => ask('point', prompt, opts);
+const getString = (prompt, opts = {}) => ask('string', prompt, opts);
+async function getSelection(prompt = '選取物件:', single = false) {
+  if (S.sel.size && !single) { const s = [...S.sel]; return s; }
+  msg(prompt);
+  const r = await ask('select', prompt, { single });
+  return r;
+}
+function resolvePending(v) { const p = pending; pending = null; if (p) p.res(v); }
+function cancelPending() { const p = pending; pending = null; if (p) p.rej(CANCEL); }
+
+function parsePointInput(txt, last) {
+  const t = txt.replace(/\s+/g, '');
+  let m = t.match(/^@?(-?[\d.]+)<(-?[\d.]+)$/);
+  if (m && last) { const d = +m[1], a = +m[2] * Math.PI / 180; return [last[0] + d * Math.cos(a), last[1] + d * Math.sin(a)]; }
+  m = t.match(/^(@?)(-?[\d.]+(?:e-?\d+)?),(-?[\d.]+(?:e-?\d+)?)(?:,-?[\d.]+)?$/i);
+  if (m) {
+    const x = +m[2], y = +m[3];
+    if (m[1]) { if (!last) return null; return [last[0] + x, last[1] + y]; }
+    return [x - S.D.origin[0], y - S.D.origin[1]];
+  }
+  // 直接輸入距離（沿游標方向）
+  m = t.match(/^(-?[\d.]+)$/);
+  if (m && last && S.mouse) {
+    const c = curWorld(); const dx = c[0] - last[0], dy = c[1] - last[1], d = Math.hypot(dx, dy) || 1;
+    return [last[0] + dx / d * +m[1], last[1] + dy / d * +m[1]];
+  }
+  return null;
+}
+
+function submitInput() {
+  const raw = A.cmdin.value;
+  const txt = raw.trim();
+  A.cmdin.value = '';
+  if (pending) {
+    const p = pending;
+    if (p.kind === 'string') { msg(promptOf() + ' ' + raw); resolvePending(raw); return; }
+    if (txt === '') { msg(promptOf()); resolvePending(p.kind === 'select' ? [...S.sel] : null); return; }
+    msg(promptOf() + ' ' + txt);
+    const kw = (p.opts.keywords || []).find(k => k.toUpperCase() === txt.toUpperCase() || (k.length > 1 && k.toUpperCase().startsWith(txt.toUpperCase())));
+    if (kw) { resolvePending({ kw: kw.toUpperCase() }); return; }
+    if (p.kind === 'point' && S.D) {
+      const pt = parsePointInput(txt, p.opts.base);
+      if (pt) { resolvePending(applyOrtho(pt, p.opts.base)); return; }
+      msg('點無效或選項關鍵字錯誤。', 'err');
+      setPrompt(p.opts.prompt || promptOf());
+      return;
+    }
+    if (p.kind === 'select') { msg('請點選物件，或按 Enter 結束。', 'err'); return; }
+    return;
+  }
+  if (txt === '') { if (lastCmd) runCommand(lastCmd, true); return; }
+  cmdHistory.push(txt); histPos = -1;
+  runCommand(txt);
+}
+const promptOf = () => A.$('#prompt').textContent;
+
+function applyOrtho(p, base) {
+  if (!settings.ortho || !base) return p;
+  const dx = p[0] - base[0], dy = p[1] - base[1];
+  return Math.abs(dx) >= Math.abs(dy) ? [p[0], base[1]] : [base[0], p[1]];
+}
+
+// ================================================================ 指令執行
+const CMDS = {};
+const ALIAS = {};
+function def(name, aliases, fn, needDoc = true) {
+  CMDS[name] = { name, fn, needDoc };
+  for (const a of aliases) ALIAS[a] = name;
+}
+export async function runCommand(text, repeat) {
+  const parts = text.trim().split(/\s+/);
+  let name = parts[0].toUpperCase().replace(/^[_.'-]+/, '');
+  name = ALIAS[name] || name;
+  const c = CMDS[name];
+  if (!c) { msg(`未知的指令「${parts[0]}」。按 F1 查看可用指令。`, 'err'); return; }
+  if (busy) { cancelPending(); await new Promise(r => setTimeout(r, 0)); }
+  if (c.needDoc && !S.D) { msg('請先開啟 DWG / DXF 圖檔。', 'err'); return; }
+  lastCmd = parts.join(' ') === name ? name : text;
+  if (!repeat || true) msg('指令: ' + (parts.length > 1 ? name + ' ' + parts.slice(1).join(' ') : name));
+  busy = name;
+  markToolbar(name, true);
+  try {
+    await c.fn(parts.slice(1));
+  } catch (e) {
+    if (e === CANCEL) msg('*取消*');
+    else { msg('錯誤：' + (e && e.message || e), 'err'); console.error(e); }
+  } finally {
+    pending = null;
+    busy = null;
+    S.rubber = null;
+    S.panMode = false;
+    A.viewEl.classList.remove('pan');
+    markToolbar(name, false);
+    setPrompt('指令:');
+    drawOverlay();
+  }
+}
+function markToolbar(name, on) {
+  for (const b of A.$$(`.tb[data-cmd]`)) if (b.dataset.cmd.split(' ')[0] === name) b.classList.toggle('on', on);
+}
+
+// ---------------------------------------------------------------- 檔案
+def('OPEN', ['OP0', 'O'], async () => { A.$('#fileIn').click(); }, false);
+def('ABOUTFILE', ['FILEINFO'], async () => {
+  const D = S.D, i = D.info;
+  infoDialog('圖檔資訊', [
+    ['檔名', i.name], ['格式', i.isDwg ? 'DWG' : 'DXF'], ['大小', (S.file.size / 1048576).toFixed(2) + ' MB'],
+    ['物件數（模型空間）', D.ents.length.toLocaleString() + ' / ' + D.entTotal.toLocaleString()], ['繪製圖元', D.pk.length.toLocaleString()], ['文字', D.texts.length.toLocaleString()],
+    ['圖層', D.layers.length], ['圖面單位 INSUNITS', i.insunits], ['字碼頁', i.codepage || '-'], ['中文編碼', i.encoding], ['解析時間', i.tParse + ' ms'],
+  ]);
+});
+
+// ---------------------------------------------------------------- 縮放平移
+def('ZOOM', ['Z'], async (args) => {
+  let opt = (args[0] || '').toUpperCase();
+  if (!opt) {
+    const r = await getPoint('指定視窗角點，或 [全部(A)/實際範圍(E)/前一個(P)/視窗(W)/物件(O)] <即時>:', { keywords: ['A', 'E', 'P', 'W', 'O'] });
+    if (r === null) { msg('按 Esc 或 Enter 結束，或在圖面上用滑鼠滾輪縮放。'); return; }
+    if (r.kw) opt = r.kw;
+    else return zoomWindow(r);
+  }
+  if (opt === 'E' || opt === 'A') zoomExtents();
+  else if (opt === 'P') { if (!zoomPrev()) msg('沒有前一個視圖。'); }
+  else if (opt === 'W') zoomWindow();
+  else if (opt === 'O') {
+    const sel = await getSelection('選取物件:');
+    zoomToEnts(sel);
+  } else if (opt === 'RT') msg('使用滑鼠滾輪或兩指縮放。按住中鍵（或單指）拖曳平移。');
+  else msg('選項錯誤。', 'err');
+});
+async function zoomWindow(first) {
+  const p1 = first || await getPoint('指定第一個角點:');
+  if (!p1) return;
+  S.rubber = (c, p) => { const a = toScreen(p1[0], p1[1]), b = toScreen(p[0], p[1]); c.strokeStyle = theme().cross; c.setLineDash([4, 3]); c.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); };
+  const p2 = await getPoint('指定對角點:');
+  if (!p2) return;
+  zoomTo([Math.min(p1[0], p2[0]), Math.min(p1[1], p2[1]), Math.max(p1[0], p2[0]), Math.max(p1[1], p2[1])], true, 1);
+}
+function entsBB(list) {
+  const D = S.D; const b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const e of list) { const k = 4 * e; b[0] = Math.min(b[0], D.entBB[k]); b[1] = Math.min(b[1], D.entBB[k + 1]); b[2] = Math.max(b[2], D.entBB[k + 2]); b[3] = Math.max(b[3], D.entBB[k + 3]); }
+  return b;
+}
+function zoomToEnts(list, pad = 1.6) {
+  if (!list || !list.length) return;
+  const b = entsBB(list);
+  const w = b[2] - b[0], h = b[3] - b[1];
+  const m = Math.max(w, h) * 0.05 + 1e-9;
+  if (w < 1e-9 && h < 1e-9) { pushView(); S.view.cx = b[0]; S.view.cy = b[1]; requestRender(); return; }
+  zoomTo([b[0] - m, b[1] - m, b[2] + m, b[3] + m], true, pad > 1.5 ? 1.1 : pad);
+}
+def('PAN', ['P'], async () => {
+  S.panMode = true; A.viewEl.classList.add('pan');
+  await getString('按 Esc 或 Enter 結束，或按滑鼠右鍵。拖曳以平移。');
+});
+def('REGEN', ['RE', 'REGENALL', 'REA'], async () => {
+  for (const t of S.D.tiles) for (const g of [...t.fills, ...t.lines]) g.path = null;
+  for (const t of S.D.texts) t.lay = null;
+  requestRender(); msg('重生模型 - 完成。');
+});
+def('THEME', ['BG'], async (args) => {
+  let t = (args[0] || '').toLowerCase();
+  if (!THEMES[t] || t === 'print') { const r = await getString('背景 [dark 黑底 / gray 深灰 / light 白底 / blue 藍晒]:'); t = r.trim().toLowerCase(); }
+  if (!THEMES[t] || t === 'print') { msg('選項錯誤。', 'err'); return; }
+  settings.theme = t; saveSettings(); applySettingsUI(); requestRender();
+}, false);
+
+// ---------------------------------------------------------------- 查詢
+def('DIST', ['DI'], async () => {
+  const p1 = await getPoint('指定第一點:');
+  if (!p1) return;
+  S.rubber = (c, p) => { p = applyOrtho(p, p1); rubberLine(c, p1, p, lenShort(Math.hypot(p[0] - p1[0], p[1] - p1[1]))); };
+  const p2 = await getPoint('指定第二點或 [多點(M)]:', { base: p1, keywords: ['M'] });
+  if (!p2) return;
+  if (p2.kw === 'M') return multiDist(p1);
+  const dx = p2[0] - p1[0], dy = p2[1] - p1[1], d = Math.hypot(dx, dy);
+  const ang = ((Math.atan2(dy, dx) * 180 / Math.PI) + 360) % 360;
+  msg(`距離 = ${lenText(d)}，XY 平面中的角度 = ${fmt(ang, 2)}°，與 XY 平面的角度 = 0°`, 'res');
+  msg(`X 差值 = ${fmt(dx)}，Y 差值 = ${fmt(dy)}，Z 差值 = 0.0000`, 'res');
+  addMarkup({ type: 'dist', pts: [p1, p2], label: lenShort(d) });
+});
+async function multiDist(p1) {
+  const pts = [p1];
+  let total = 0;
+  for (; ;) {
+    const last = pts[pts.length - 1];
+    S.rubber = (c, p) => { p = applyOrtho(p, last); rubberPoly(c, [...pts, p], false); rubberLine(c, last, p, '合計 ' + lenShort(total + Math.hypot(p[0] - last[0], p[1] - last[1]))); };
+    const p = await getPoint(`指定下一點或 [復原(U)/總計(T)] <總計>:`, { base: last, keywords: ['U', 'T'] });
+    if (p === null || p.kw === 'T') break;
+    if (p.kw === 'U') { if (pts.length > 1) { const q = pts.pop(); total -= Math.hypot(q[0] - pts[pts.length - 1][0], q[1] - pts[pts.length - 1][1]); } continue; }
+    total += Math.hypot(p[0] - last[0], p[1] - last[1]);
+    pts.push(p);
+    msg(`距離 = ${lenText(total)}`, 'res');
+  }
+  if (pts.length > 1) {
+    msg(`總距離 = ${lenText(total)}`, 'res');
+    addMarkup({ type: 'line', pts: pts.slice() });
+    addMarkup({ type: 'dist', pts: [pts[pts.length - 2], pts[pts.length - 1]], label: '合計 ' + lenShort(total) });
+  }
+}
+def('AREA', ['AA', 'MEASUREAREA'], async () => {
+  const r = await getPoint('指定第一個角點或 [物件(O)] <物件(O)>:', { keywords: ['O'] });
+  if (r === null || r.kw === 'O') {
+    const sel = await getSelection('選取物件:', true);
+    if (!sel || !sel.length) return;
+    let area = 0, per = 0, n = 0;
+    for (const e of sel) {
+      const E = S.D.ents[e];
+      if (E.p?.area != null && (E.p.closed || E.t === 'CIRCLE' || E.t === 'HATCH' || E.t === 'ELLIPSE')) { area += E.p.area; per += E.p.len || 0; n++; }
+      else msg(`選取的${typeName(E.t)}不是封閉物件。`, 'err');
+    }
+    if (n) {
+      msg(`面積 = ${areaText(area)}`, 'res'); if (per) msg(`周長 = ${lenText(per)}`, 'res');
+      const D = S.D; const b = entsBB(sel);
+      S.sel.clear(); for (const e of sel) S.sel.add(e); updateSelectionUI();
+      addMarkup({ type: 'id', pts: [[(b[0] + b[2]) / 2, (b[1] + b[3]) / 2]], label: areaShort(area) });
+      void D;
+    }
+    return;
+  }
+  const pts = [r];
+  for (; ;) {
+    const last = pts[pts.length - 1];
+    S.rubber = (c, p) => { p = applyOrtho(p, last); rubberPoly(c, [...pts, p], true, polyArea([...pts, p])); };
+    const p = await getPoint(pts.length < 3 ? '指定下一點:' : '指定下一點或 [復原(U)] <總計>:', { base: last, keywords: ['U'] });
+    if (p === null) break;
+    if (p.kw === 'U') { if (pts.length > 1) pts.pop(); continue; }
+    pts.push(p);
+  }
+  if (pts.length < 3) { msg('至少需要 3 點。', 'err'); return; }
+  const a = polyArea(pts);
+  let per = 0; for (let i = 0; i < pts.length; i++) { const q = pts[(i + 1) % pts.length]; per += Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]); }
+  msg(`面積 = ${areaText(a)}`, 'res');
+  msg(`周長 = ${lenText(per)}`, 'res');
+  addMarkup({ type: 'area', pts: pts.slice(), label: areaShort(a) });
+});
+function polyArea(p) { let s = 0; for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; s += p[i][0] * q[1] - q[0] * p[i][1]; } return Math.abs(s / 2); }
+def('ID', [], async () => {
+  const p = await getPoint('指定點:');
+  if (!p) return;
+  msg(`X = ${fmt(wx(p[0]))}     Y = ${fmt(wy(p[1]))}     Z = 0.0000`, 'res');
+  addMarkup({ type: 'id', pts: [p], label: `X ${fmt(wx(p[0]), 3)}\nY ${fmt(wy(p[1]), 3)}` });
+});
+def('LIST', ['LI', 'LS'], async () => {
+  const sel = await getSelection('選取物件:');
+  if (!sel || !sel.length) return;
+  const D = S.D;
+  for (const e of sel.slice(0, 50)) {
+    const E = D.ents[e];
+    const r = entRows(E);
+    msg(`                  ${typeName(E.t)}    圖層: "${D.layers[E.l]?.name}"    處理碼 = ${E.h}`);
+    for (const [k, v] of [...r.geo, ...r.other]) msg(`        ${k} = ${v}`, 'res');
+  }
+  if (sel.length > 50) msg(`…（共 ${sel.length} 個物件，只列出前 50 個）`);
+  A.$('#cmdhist').classList.add('tall');
+});
+def('TLEN', ['LENSUM', 'TOTALLENGTH'], async () => {
+  const sel = await getSelection('選取要統計的物件（可用框選），按 Enter 完成:');
+  if (!sel || !sel.length) return;
+  statsDialog(sel);
+});
+def('BCOUNT', ['COUNT', 'BC'], async () => blockCountDialog());
+def('FIND', ['FD'], async () => findDialog());
+def('PROPERTIES', ['PR', 'PROPS', 'CH', 'MO'], async () => { togglePalette(); }, false);
+def('UNITS', ['UN'], async () => {
+  const r = await getPoint(`圖面單位 [公釐(MM)/公分(CM)/公尺(M)/英吋(IN)/英尺(FT)] <${S.units.toUpperCase()}>:`, { keywords: ['MM', 'CM', 'M', 'IN', 'FT'] });
+  if (r && r.kw) { setUnits(r.kw.toLowerCase()); }
+});
+function setUnits(u) { if (!UNIT_M[u]) return; S.units = u; A.$('#unitSel').value = u; msg(`圖面單位設為 ${u}（只影響量測換算）。`); renderPalette(); }
+
+// ---------------------------------------------------------------- 圖層
+def('LAYER', ['LA', 'LAYERS', 'CLAYER'], async () => layerDialog());
+def('LAYOFF', ['LOFF'], async () => {
+  for (; ;) {
+    const r = await ask('select', '選取要關閉其圖層的物件 或 [復原(U)]:', { single: true, keywords: ['U'], immediate: true });
+    if (!r || !r.length) { if (r && r.kw === 'U') { restoreLayers(); continue; } break; }
+    if (r.kw === 'U') { restoreLayers(); continue; }
+    const D = S.D; saveLayers();
+    const li = D.ents[r[0]].l;
+    if (li === undefined) continue;
+    setLayer(li, 'off', true);
+    msg(`圖層「${D.layers[li].name}」已關閉。`, 'res');
+    S.sel.clear(); updateSelectionUI();
+  }
+});
+def('LAYISO', ['LISO'], async () => {
+  const sel = await getSelection('選取要隔離其圖層的物件，按 Enter 完成:');
+  if (!sel || !sel.length) return;
+  const D = S.D; saveLayers();
+  const keep = new Set(sel.map(e => D.ents[e].l));
+  // 圖塊內不同圖層的子物件也保留
+  for (const e of sel) for (let i = D.entP0[e]; i >= 0 && i < D.entP1[e]; i++) keep.add(D.pl[i]);
+  D.layers.forEach((L, i) => { L.off = !keep.has(i); });
+  S.sel.clear(); refreshLayerUI(); requestRender();
+  msg(`已隔離 ${keep.size} 個圖層。輸入 LAYUNISO 還原。`, 'res');
+});
+def('LAYUNISO', ['LUNISO'], async () => { if (!restoreLayers()) msg('沒有可還原的圖層狀態。'); else msg('已還原圖層狀態。'); });
+def('LAYON', ['LON'], async () => { saveLayers(); S.D.layers.forEach(L => { L.off = false; L.frozen = false; }); refreshLayerUI(); requestRender(); msg('已開啟並解凍全部圖層。'); });
+function saveLayers() { S.D.layerSaved = S.D.layers.map(L => [L.off, L.frozen]); }
+function restoreLayers() {
+  const D = S.D; if (!D.layerSaved) return false;
+  D.layers.forEach((L, i) => { const s = D.layerSaved[i]; if (s) { L.off = s[0]; L.frozen = s[1]; } });
+  D.layerSaved = null; refreshLayerUI(); requestRender(); return true;
+}
+
+// ---------------------------------------------------------------- 選取
+def('SELECTALL', ['AI_SELALL'], async () => {
+  const D = S.D; S.sel.clear();
+  for (let e = 0; e < D.ents.length; e++) if (isFinite(D.entBB[4 * e])) S.sel.add(e);
+  updateSelectionUI(); msg(`已選取 ${S.sel.size} 個物件。`);
+});
+def('DESELECT', [], async () => { S.sel.clear(); updateSelectionUI(); }, false);
+
+// ---------------------------------------------------------------- 標註
+def('RL', ['REDLINE', 'MKL'], async () => {
+  const pts = [];
+  const p0 = await getPoint('指定紅線起點:');
+  if (!p0) return;
+  pts.push(p0);
+  for (; ;) {
+    const last = pts[pts.length - 1];
+    S.rubber = (c, p) => { p = applyOrtho(p, last); rubberPoly(c, [...pts, p], false, null, theme().mk); };
+    const p = await getPoint('指定下一點或 [復原(U)] <完成>:', { base: last, keywords: ['U'] });
+    if (p === null) break;
+    if (p.kw === 'U') { if (pts.length > 1) pts.pop(); continue; }
+    pts.push(p);
+  }
+  if (pts.length > 1) addMarkup({ type: 'line', pts });
+});
+def('REVCLOUD', ['RC', 'MKC', 'CLOUD'], async () => {
+  const p1 = await getPoint('指定修訂雲形第一個角點:');
+  if (!p1) return;
+  S.rubber = (c, p) => { const m = makeCloud(p1, p); if (m) { c.strokeStyle = theme().mk; c.lineWidth = 2; drawCloudPath(c, m); } };
+  const p2 = await getPoint('指定對角點:');
+  if (!p2) return;
+  const m = makeCloud(p1, p2);
+  if (m) addMarkup(m);
+});
+function makeCloud(a, b) {
+  const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+  if (x1 - x0 <= 0 || y1 - y0 <= 0) return null;
+  const arc = Math.max(Math.min(x1 - x0, y1 - y0) / 4, 0) || 1;
+  const L = Math.min(arc, 28 / S.view.s);
+  const pts = [];
+  const side = (ax, ay, bx, by) => { const d = Math.hypot(bx - ax, by - ay); const n = Math.max(1, Math.round(d / L)); for (let i = 0; i < n; i++) pts.push([ax + (bx - ax) * i / n, ay + (by - ay) * i / n]); };
+  side(x0, y0, x1, y0); side(x1, y0, x1, y1); side(x1, y1, x0, y1); side(x0, y1, x0, y0);
+  return { type: 'cloud', pts, b: -0.5 };
+}
+function drawCloudPath(c, m) {
+  const sp = m.pts.map(p => toScreen(p[0], p[1]));
+  c.beginPath(); c.moveTo(sp[0][0], sp[0][1]);
+  for (let i = 1; i <= sp.length; i++) { const a = sp[i - 1], b = sp[i % sp.length]; bulgeArc(c, a[0], a[1], b[0], b[1], m.b); }
+  c.stroke();
+}
+def('MKT', ['MKTEXT', 'NOTE'], async () => {
+  const p = await getPoint('指定文字位置:');
+  if (!p) return;
+  const t = await textInputDialog('文字註記', '輸入註記內容（可多行）：');
+  if (!t || !t.trim()) return;
+  addMarkup({ type: 'text', pts: [p], text: t.trim(), h: 16 / S.view.s });
+});
+def('U', ['UNDO', 'MKUNDO'], async () => {
+  const m = S.markups.pop();
+  if (!m) { msg('沒有可復原的標註。'); return; }
+  S.redo.push(m); saveMarkups(); drawOverlay(); msg('復原標註。');
+});
+def('REDO', ['MREDO'], async () => { const m = S.redo.pop(); if (!m) return; S.markups.push(m); saveMarkups(); drawOverlay(); });
+def('MKCLEAR', ['MKC0'], async () => {
+  if (!S.markups.length) { msg('目前沒有標註。'); return; }
+  const r = await getPoint(`刪除全部 ${S.markups.length} 個標註？[是(Y)/否(N)] <N>:`, { keywords: ['Y', 'N'] });
+  if (r && r.kw === 'Y') { S.redo = S.markups.slice().reverse(); S.markups = []; saveMarkups(); drawOverlay(); msg('已清除全部標註（可用 REDO 還原）。'); }
+});
+
+// ---------------------------------------------------------------- 匯出 / 列印
+def('PNGOUT', ['EXPORT', 'JPGOUT', 'IMAGEOUT'], async () => exportDialog('png'));
+def('PLOT', ['PRINT'], async () => exportDialog('print'));
+def('DXFOUT', ['SAVEDXF'], async () => {
+  const f = S.file;
+  if (!S.D.info.isDwg) { download(new Blob([f.buf]), f.name); msg('原檔即為 DXF，已直接下載。'); return; }
+  loading(true, '轉換 DXF 中…');
+  try {
+    const copy = f.buf.slice(0);
+    const m = await callWorker({ type: 'dxfout', buf: copy }, [copy]);
+    download(new Blob([m.bytes], { type: 'application/dxf' }), f.name.replace(/\.dwg$/i, '') + '.dxf');
+    msg('已轉存 DXF。若 AutoCAD 開啟有問題，建議用原 DWG。', 'res');
+  } finally { loading(false); }
+});
+def('MKDXF', ['MARKUPDXF'], async () => {
+  if (!S.markups.length) { msg('目前沒有標註可匯出。', 'err'); return; }
+  const txt = markupDXF();
+  download(new Blob([txt], { type: 'application/dxf' }), S.file.name.replace(/\.(dwg|dxf)$/i, '') + '_標註.dxf');
+  msg(`已匯出 ${S.markups.length} 個標註（圖層 MARKUP，座標與原圖相同，可直接插入或貼到原圖）。`, 'res');
+});
+def('OPTIONS', ['OP', 'PREFERENCES', 'OSNAP', 'OS', 'DS'], async () => optionsDialog(), false);
+def('HELP', ['?', 'H'], async () => helpDialog(), false);
+def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
+  ['版本', '1.0.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+]), false);
+
+// ================================================================ 預覽繪製
+function rubberLine(c, a, b, text) {
+  const T = theme();
+  const A1 = toScreen(a[0], a[1]), B1 = toScreen(b[0], b[1]);
+  c.strokeStyle = T.cross; c.lineWidth = 1; c.setLineDash([6, 4]);
+  c.beginPath(); c.moveTo(A1[0], A1[1]); c.lineTo(B1[0], B1[1]); c.stroke(); c.setLineDash([]);
+  if (text) {
+    c.font = '12px "Microsoft JhengHei",sans-serif';
+    const w = c.measureText(text).width + 10;
+    const mx = (A1[0] + B1[0]) / 2, my = (A1[1] + B1[1]) / 2 - 18;
+    c.fillStyle = '#ffffe1'; c.fillRect(mx - w / 2, my - 9, w, 18); c.strokeStyle = '#000'; c.strokeRect(mx - w / 2 + .5, my - 8.5, w, 18);
+    c.fillStyle = '#000'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, mx, my); c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+  }
+}
+function rubberPoly(c, pts, closed, area, col) {
+  const T = theme();
+  const sp = pts.map(p => toScreen(p[0], p[1]));
+  c.strokeStyle = col || T.cross; c.lineWidth = col ? 2 : 1;
+  c.beginPath(); sp.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); if (closed) c.closePath();
+  if (closed) { c.fillStyle = 'rgba(90,160,255,.22)'; c.fill(); }
+  c.stroke();
+  if (area != null && pts.length >= 3) {
+    let cx = 0, cy = 0; for (const p of sp) { cx += p[0]; cy += p[1]; } cx /= sp.length; cy /= sp.length;
+    const t = areaShort(area);
+    c.font = '12px "Microsoft JhengHei",sans-serif'; const w = c.measureText(t).width + 10;
+    c.fillStyle = '#ffffe1'; c.fillRect(cx - w / 2, cy - 9, w, 18); c.strokeStyle = '#000'; c.strokeRect(cx - w / 2 + .5, cy - 8.5, w, 18);
+    c.fillStyle = '#000'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, cx, cy); c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+  }
+}
+
+// ================================================================ 滑鼠 / 觸控
+function bindPointer() {
+  const el = A.ov;
+  const ptrs = new Map();
+  let down = null;       // {sx, sy, btn, moved, t}
+  let pinch = null;
+  let lastMidClick = 0;
+  const local = (e) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  el.addEventListener('pointerdown', (e) => {
+    el.setPointerCapture(e.pointerId);
+    const [sx, sy] = local(e);
+    const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen';
+    if (isTouch !== S.touch) { S.touch = isTouch; A.viewEl.classList.toggle('touch', isTouch); }
+    ptrs.set(e.pointerId, { sx, sy });
+    if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()];
+      pinch = { d: Math.hypot(a.sx - b.sx, a.sy - b.sy), mx: (a.sx + b.sx) / 2, my: (a.sy + b.sy) / 2, view: { ...S.view } };
+      down = null; S.winSel = null;
+      pushView();
+      return;
+    }
+    if (e.button === 2) { down = null; onEnterLike(); return; }
+    if (e.button === 1) {
+      e.preventDefault();
+      const now = performance.now();
+      if (now - lastMidClick < 350) { zoomExtents(); lastMidClick = 0; down = null; return; }
+      lastMidClick = now;
+    }
+    down = { sx, sy, btn: e.button, moved: false, touch: isTouch, view: { ...S.view } };
+    if (e.button === 1 || S.panMode) A.viewEl.classList.add('panning');
+  });
+  el.addEventListener('pointermove', (e) => {
+    const [sx, sy] = local(e);
+    if (ptrs.has(e.pointerId)) ptrs.set(e.pointerId, { sx, sy });
+    if (pinch && ptrs.size >= 2) {
+      const [a, b] = [...ptrs.values()];
+      const d = Math.hypot(a.sx - b.sx, a.sy - b.sy), mx = (a.sx + b.sx) / 2, my = (a.sy + b.sy) / 2;
+      const v0 = pinch.view;
+      const k = d / (pinch.d || 1);
+      const s = Math.max(1e-12, v0.s * k);
+      const [wx0, wy0] = toWorld(pinch.mx, pinch.my, v0);
+      S.view.s = s;
+      S.view.cx = wx0 - (mx - S.W / 2) / s;
+      S.view.cy = wy0 + (my - S.H / 2) / s;
+      requestRender(true);
+      return;
+    }
+    if (!S.touch || ptrs.size) S.mouse = { sx, sy };
+    if (down) {
+      const dx = sx - down.sx, dy = sy - down.sy;
+      if (!down.moved && Math.hypot(dx, dy) > (down.touch ? 8 : 4)) down.moved = true;
+      if (down.moved) {
+        const panning = down.btn === 1 || S.panMode || (down.touch);
+        if (panning) {
+          S.view.cx = down.view.cx - dx / S.view.s;
+          S.view.cy = down.view.cy + dy / S.view.s;
+          S.snap = null;
+          requestRender(true);
+          return;
+        }
+        if (down.btn === 0 && !pending && S.D) {
+          S.winSel = { x0: down.sx, y0: down.sy, x1: sx, y1: sy };
+        } else if (down.btn === 0 && pending && pending.kind === 'select' && S.D) {
+          S.winSel = { x0: down.sx, y0: down.sy, x1: sx, y1: sy };
+        }
+      }
+    }
+    if (pending && pending.kind === 'point') S.snap = findSnap(sx, sy); else S.snap = null;
+    drawOverlay();
+    updateCoords();
+  });
+  const end = (e) => {
+    ptrs.delete(e.pointerId);
+    A.viewEl.classList.remove('panning');
+    if (pinch) { if (ptrs.size < 2) { pinch = null; down = null; } return; }
+    const d = down; down = null;
+    if (!d) return;
+    const [sx, sy] = local(e);
+    if (d.moved) {
+      if (S.winSel) {
+        const w = S.winSel; S.winSel = null;
+        const [ax, ay] = toWorld(w.x0, w.y0), [bx, by] = toWorld(w.x1, w.y1);
+        const list = entsInRect(ax, ay, bx, by, w.x1 < w.x0);
+        if (!e.shiftKey) { if (!pending) S.sel.clear(); }
+        for (const ent of list) e.shiftKey && !pending ? S.sel.delete(ent) : S.sel.add(ent);
+        updateSelectionUI();
+        if (pending && pending.kind === 'select') msg(`找到 ${list.length} 個，共 ${S.sel.size} 個`);
+        drawOverlay();
+      } else if (d.btn === 1 || d.touch || S.panMode) pushViewDebounced(d.view);
+      return;
+    }
+    if (d.btn === 1) return;
+    onClick(sx, sy, e, d.touch);
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', (e) => { ptrs.delete(e.pointerId); pinch = null; down = null; S.winSel = null; drawOverlay(); });
+  el.addEventListener('pointerleave', () => { if (!down) { S.mouse = null; S.snap = null; drawOverlay(); } });
+  el.addEventListener('dblclick', (e) => {
+    if (pending || !S.D) return;
+    const [sx, sy] = local(e);
+    const ent = pickEnt(sx, sy);
+    if (ent >= 0) { S.sel.clear(); S.sel.add(ent); updateSelectionUI(); showPalette(true); }
+  });
+  let wheelAcc = 0, wheelTimer = 0;
+  el.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    if (!S.D) return;
+    const [sx, sy] = local(e);
+    let dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    if (settings.wheelInvert) dy = -dy;
+    const k = Math.pow(1.0018, -dy);
+    if (!wheelAcc) pushView();
+    wheelAcc++;
+    clearTimeout(wheelTimer); wheelTimer = setTimeout(() => { wheelAcc = 0; }, 400);
+    const [x, y] = toWorld(sx, sy);
+    S.view.s *= k;
+    S.view.cx = x - (sx - S.W / 2) / S.view.s;
+    S.view.cy = y + (sy - S.H / 2) / S.view.s;
+    S.mouse = { sx, sy };
+    requestRender(true);
+    updateCoords();
+  }, { passive: false });
+}
+let pvTimer = 0;
+function pushViewDebounced(v) { clearTimeout(pvTimer); pvTimer = setTimeout(() => { S.viewStack.push(v); }, 0); }
+
+function onClick(sx, sy, e, touch) {
+  if (!S.D) return;
+  if (pending && pending.kind === 'point') {
+    let snapPt = touch ? findSnap(sx, sy) : S.snap;
+    S.snap = snapPt;
+    let p = snapPt ? [snapPt.x, snapPt.y] : toWorld(sx, sy);
+    if (!snapPt) p = applyOrtho(p, pending.opts.base);
+    msg(promptOf());
+    resolvePending(p);
+    drawOverlay();
+    return;
+  }
+  if (pending && pending.kind === 'select') {
+    const ent = pickEnt(sx, sy);
+    if (ent >= 0) {
+      if (e.shiftKey) S.sel.delete(ent); else S.sel.add(ent);
+      updateSelectionUI();
+      if (pending.opts.single || pending.opts.immediate) { const r = [ent]; resolvePending(r); return; }
+      msg(`找到 1 個，共 ${S.sel.size} 個`);
+    } else if (pending.opts.immediate) msg('未找到物件。');
+    return;
+  }
+  if (pending) return;
+  if (S.panMode) return;
+  // 一般選取（先選後執行）
+  const ent = pickEnt(sx, sy);
+  if (ent >= 0) {
+    if (e.shiftKey && S.sel.has(ent)) S.sel.delete(ent); else S.sel.add(ent);
+  } else if (!e.shiftKey && !touch) S.sel.clear();
+  else if (touch) S.sel.clear();
+  updateSelectionUI();
+}
+function onEnterLike() {
+  if (pending) { submitInputFromEmpty(); return; }
+  if (S.sel.size && !lastCmd) return;
+  if (lastCmd) runCommand(lastCmd, true);
+}
+function submitInputFromEmpty() { A.cmdin.value = ''; submitInput(); }
+
+function updateCoords() {
+  if (!S.mouse || !S.D) return;
+  const p = S.snap ? [S.snap.x, S.snap.y] : toWorld(S.mouse.sx, S.mouse.sy);
+  A.$('#coords').textContent = `${fmt(wx(p[0]))}, ${fmt(wy(p[1]))}, 0.0000`;
+}
+
+// ================================================================ 鍵盤
+function bindKeys() {
+  const cin = A.cmdin;
+  cin.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || (e.key === ' ' && !(pending && pending.kind === 'string' && pending.opts.spaces))) {
+      e.preventDefault(); submitInput(); return;
+    }
+    if (e.key === 'ArrowUp' && !pending) {
+      e.preventDefault();
+      if (!cmdHistory.length) return;
+      histPos = histPos < 0 ? cmdHistory.length - 1 : Math.max(0, histPos - 1);
+      cin.value = cmdHistory[histPos];
+    } else if (e.key === 'ArrowDown' && !pending) {
+      e.preventDefault();
+      if (histPos < 0) return;
+      histPos++; if (histPos >= cmdHistory.length) { histPos = -1; cin.value = ''; } else cin.value = cmdHistory[histPos];
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    const t = e.target;
+    const inField = (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') && t !== cin;
+    if (e.key === 'Escape') {
+      if (closeTopDialog()) { e.preventDefault(); return; }
+      closeMenus();
+      if (inField) return;
+      e.preventDefault();
+      cin.value = '';
+      if (pending) cancelPending();
+      else { S.sel.clear(); S.winSel = null; updateSelectionUI(); if (busy === null) A.$('#cmdhist').classList.remove('tall'); }
+      return;
+    }
+    if (inField) return;
+    const k = e.key;
+    if (k === 'F1') { e.preventDefault(); runCommand('HELP'); return; }
+    if (k === 'F2') { e.preventDefault(); A.$('#cmdhist').classList.toggle('tall'); return; }
+    if (k === 'F3') { e.preventDefault(); toggle('osnap'); return; }
+    if (k === 'F7') { e.preventDefault(); toggle('grid'); return; }
+    if (k === 'F8') { e.preventDefault(); toggle('ortho'); return; }
+    if (e.ctrlKey || e.metaKey) {
+      const kk = k.toLowerCase();
+      if (kk === 'o') { e.preventDefault(); A.$('#fileIn').click(); return; }
+      if (kk === 'p') { e.preventDefault(); runCommand('PLOT'); return; }
+      if (kk === '1') { e.preventDefault(); togglePalette(); return; }
+      if (kk === 'z') { e.preventDefault(); runCommand('U'); return; }
+      if (kk === 'y') { e.preventDefault(); runCommand('REDO'); return; }
+      if (kk === 'a') { e.preventDefault(); runCommand('SELECTALL'); return; }
+      return;
+    }
+    if (t === cin) return;
+    if (k === 'Enter' || k === ' ') { e.preventDefault(); onEnterLike(); return; }
+    if (k === 'Delete') return;
+    if (k.length === 1 && !e.altKey) { cin.focus(); }
+  });
+}
+function toggle(name) {
+  settings[name] = !settings[name]; saveSettings(); applySettingsUI();
+  const names = { osnap: '物件鎖點', grid: '格線', ortho: '正交', lwt: '線寬' };
+  msg(`<${names[name]} ${settings[name] ? '開' : '關'}>`);
+  requestRender();
+}
+function applySettingsUI() {
+  for (const b of A.$$('.stog[data-tog]')) b.classList.toggle('on', !!settings[b.dataset.tog]);
+  A.$('#themeSel').value = settings.theme;
+  A.$('#encSel').value = settings.encoding;
+  A.viewEl.style.background = THEMES[settings.theme].bg;
+}
+
+// ================================================================ 介面繫結
+function bindUI() {
+  // 指令按鈕
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cmd]');
+    if (b) {
+      e.preventDefault();
+      closeMenus();
+      runCommand(b.dataset.cmd);
+      if (!S.touch) A.cmdin.focus({ preventScroll: true });
+      return;
+    }
+  });
+  // 功能表
+  const menus = A.$$('.menu');
+  for (const m of menus) {
+    m.querySelector('.mlabel').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = m.classList.contains('open');
+      closeMenus();
+      if (!open) m.classList.add('open');
+    });
+    m.addEventListener('mouseenter', () => { if (menus.some(x => x.classList.contains('open')) && !m.classList.contains('open')) { closeMenus(); m.classList.add('open'); } });
+  }
+  document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('.menu')) closeMenus();
+    if (!e.target.closest('#layerCombo')) A.$('#layerCombo').classList.remove('open');
+  });
+  // 圖層下拉
+  const combo = A.$('#layerCombo');
+  combo.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-lt]');
+    if (btn) {
+      e.stopPropagation();
+      const li = +btn.dataset.li;
+      setLayer(li, btn.dataset.lt === 'off' ? 'off' : 'frozen');
+      return;
+    }
+    if (!S.D) return;
+    if (e.target.closest('.cdrop')) return;
+    combo.classList.toggle('open');
+  });
+  // 狀態列
+  for (const b of A.$$('.stog[data-tog]')) b.addEventListener('click', () => toggle(b.dataset.tog));
+  A.$('#unitSel').addEventListener('change', (e) => setUnits(e.target.value));
+  A.$('#encSel').addEventListener('change', (e) => { settings.encoding = e.target.value; saveSettings(); if (S.file) loadBuffer(); });
+  A.$('#themeSel').addEventListener('change', (e) => { settings.theme = e.target.value; saveSettings(); applySettingsUI(); requestRender(); });
+  // 選項板
+  A.$('[data-close-palette]').addEventListener('click', () => showPalette(false));
+  A.$('#palBody').addEventListener('click', (e) => { const g = e.target.closest('.pgrp'); if (g) g.classList.toggle('closed'); });
+  // 檔案
+  const fi = A.$('#fileIn');
+  fi.addEventListener('change', () => { const f = fi.files[0]; fi.value = ''; if (f) openFile(f); });
+  const view = A.viewEl;
+  view.addEventListener('dragover', (e) => { e.preventDefault(); });
+  view.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f); });
+  document.addEventListener('dragover', (e) => e.preventDefault());
+  document.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (f && /\.(dwg|dxf)$/i.test(f.name)) openFile(f); });
+  // 配置頁籤
+  A.$('#tabs').addEventListener('click', (e) => { if (e.target.closest('[data-layout]')) msg('目前只支援模型空間檢視；配置（圖紙空間）請在 AutoCAD 中開啟。'); });
+  document.addEventListener('layerschanged', () => { if (layerDlg) layerDlg.refresh(); });
+  if (S.touch) A.viewEl.classList.add('touch');
+}
+function closeMenus() { for (const m of A.$$('.menu.open')) m.classList.remove('open'); }
+
+function togglePalette() { showPalette(A.$('#palette').hidden); }
+function showPalette(on) {
+  A.$('#palette').hidden = !on;
+  if (on) renderPalette();
+  setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
+}
+
+// ================================================================ 對話方塊
+const dlgStack = [];
+function dialog(title, bodyHTML, footHTML = '', opts = {}) {
+  const d = document.createElement('div');
+  d.className = 'dlg';
+  d.innerHTML = `<div class="dlg-title"><span>${esc(title)}</span><button class="xbtn" data-x title="關閉"><svg><use href="#i-close"/></svg></button></div>
+    <div class="dlg-body">${bodyHTML}</div>${footHTML ? `<div class="dlg-foot">${footHTML}</div>` : ''}`;
+  A.$('#dlgs').appendChild(d);
+  if (opts.width) d.style.width = `min(${opts.width}px, calc(100vw - 8px))`;
+  const place = () => {
+    const r = d.getBoundingClientRect();
+    d.style.left = Math.max(4, (innerWidth - r.width) / 2) + 'px';
+    d.style.top = Math.max(4, Math.min((innerHeight - r.height) / 2, 80)) + 'px';
+  };
+  place();
+  const close = () => { d.remove(); const i = dlgStack.indexOf(api); if (i >= 0) dlgStack.splice(i, 1); opts.onClose && opts.onClose(); };
+  d.querySelector('[data-x]').addEventListener('click', close);
+  // 拖曳
+  const tb = d.querySelector('.dlg-title');
+  tb.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;
+    const r = d.getBoundingClientRect(); const ox = e.clientX - r.left, oy = e.clientY - r.top;
+    tb.setPointerCapture(e.pointerId);
+    const mv = (ev) => { d.style.left = Math.min(innerWidth - 60, Math.max(-r.width + 80, ev.clientX - ox)) + 'px'; d.style.top = Math.min(innerHeight - 30, Math.max(0, ev.clientY - oy)) + 'px'; };
+    const up = () => { tb.removeEventListener('pointermove', mv); tb.removeEventListener('pointerup', up); };
+    tb.addEventListener('pointermove', mv); tb.addEventListener('pointerup', up);
+  });
+  const api = { el: d, close, place };
+  dlgStack.push(api);
+  return api;
+}
+function closeTopDialog() { const d = dlgStack[dlgStack.length - 1]; if (d) { d.close(); return true; } return false; }
+
+function infoDialog(title, rows) {
+  const d = dialog(title, `<div class="tablebox"><table class="ltab">${rows.map(r => `<tr><td>${esc(r[0])}</td><td>${esc(r[1])}</td></tr>`).join('')}</table></div>`, `<button class="btn" data-ok>確定</button>`, { width: 460 });
+  d.el.querySelector('[data-ok]').onclick = d.close;
+}
+
+function textInputDialog(title, label) {
+  return new Promise((res) => {
+    let done = false;
+    const d = dialog(title, `<label>${esc(label)}<br><textarea rows="3" style="width:100%;font-size:16px;margin-top:4px" id="mkTextIn"></textarea></label>`,
+      `<button class="btn" data-ok>確定</button><button class="btn" data-cancel>取消</button>`, { width: 380, onClose: () => { if (!done) res(null); } });
+    const ta = d.el.querySelector('textarea');
+    setTimeout(() => ta.focus(), 30);
+    d.el.querySelector('[data-ok]').onclick = () => { done = true; res(ta.value); d.close(); };
+    d.el.querySelector('[data-cancel]').onclick = () => { d.close(); };
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { done = true; res(ta.value); d.close(); } });
+  });
+}
+
+// ---- 圖層性質管理員
+let layerDlg = null;
+function layerLengths() {
+  const D = S.D;
+  if (D.layerLen) return D.layerLen;
+  const len = new Float64Array(D.layers.length);
+  const P = D.pts;
+  for (let i = 0; i < D.pk.length; i++) {
+    if (D.pk[i] !== 0 || (D.pf[i] & 20)) continue;
+    const s = D.ps[i], n = D.pn[i];
+    let l = 0;
+    for (let j = 1; j < n; j++) { const a = 2 * (s + j - 1); l += Math.hypot(P[a + 2] - P[a], P[a + 3] - P[a + 1]); }
+    if (D.pf[i] & 1 && n > 2) { const a = 2 * (s + n - 1), b = 2 * s; l += Math.hypot(P[b] - P[a], P[b + 1] - P[a + 1]); }
+    len[D.pl[i]] += l;
+  }
+  D.layerLen = len;
+  return len;
+}
+function layerDialog() {
+  if (layerDlg) { layerDlg.close(); }
+  const D = S.D;
+  const lens = layerLengths();
+  let filter = '', onlyUsed = false, sortKey = 'name', sortDir = 1;
+  const body = `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
+      <input type="search" id="laFilter" placeholder="搜尋圖層名稱" style="flex:1;min-width:140px">
+      <label class="row" style="margin:0"><input type="checkbox" id="laUsed"> 只顯示有物件的圖層</label></div>
+    <div class="tablebox" style="max-height:min(56vh,520px)"><table class="ltab" id="laTab"></table></div>
+    <div class="small muted" style="margin-top:4px">長度＝該圖層線段總長（含圖塊內、不含填充線），換算依目前圖面單位。</div>`;
+  const foot = `<span class="left"><button class="btn" data-a="on">全部開啟</button><button class="btn" data-a="off">全部關閉</button><button class="btn" data-a="inv">反轉</button><button class="btn" data-a="csv">複製表格</button></span><button class="btn" data-ok>關閉</button>`;
+  const d = dialog(`圖層性質管理員 — ${D.layers.length} 個圖層`, body, foot, { width: 820, onClose: () => { layerDlg = null; } });
+  const tab = d.el.querySelector('#laTab');
+  const unitM = () => UNIT_M[S.units];
+  const rows = () => {
+    let idx = D.layers.map((L, i) => i);
+    if (filter) idx = idx.filter(i => D.layers[i].name.toLowerCase().includes(filter));
+    if (onlyUsed) idx = idx.filter(i => D.layers[i].count > 0);
+    const val = (i) => sortKey === 'name' ? D.layers[i].name : sortKey === 'count' ? D.layers[i].count : sortKey === 'len' ? lens[i] : sortKey === 'color' ? D.layers[i].aci : D.layers[i].lt;
+    idx.sort((a, b) => { const va = val(a), vb = val(b); return (typeof va === 'string' ? va.localeCompare(vb, 'zh-Hant') : va - vb) * sortDir; });
+    return idx;
+  };
+  const head = `<tr><th>開</th><th>凍結</th><th>鎖定</th><th data-s="name">名稱</th><th data-s="color">顏色</th><th data-s="lt">線型</th><th>線寬</th><th data-s="count">物件數</th><th data-s="len">長度 (m)</th></tr>`;
+  const draw = () => {
+    tab.innerHTML = head + rows().map(i => {
+      const L = D.layers[i];
+      const col = '#' + ((L.rgb === -7 ? 0xffffff : L.rgb) >>> 0 & 0xffffff).toString(16).padStart(6, '0');
+      return `<tr class="${L.off || L.frozen ? 'dim' : ''}" data-li="${i}">
+        <td class="c"><button class="ibtn" data-lt="off" data-li="${i}"><svg><use href="#i-bulb-${L.off ? 'off' : 'on'}"/></svg></button></td>
+        <td class="c"><button class="ibtn" data-lt="frz" data-li="${i}"><svg><use href="#i-${L.frozen ? 'snow' : 'sun'}"/></svg></button></td>
+        <td class="c"><svg width="14" height="14"><use href="#i-${L.locked ? 'lock' : 'lock-open'}"/></svg></td>
+        <td>${esc(L.name)}</td><td><i class="sw" style="background:${col};vertical-align:-1px"></i> ${L.aci === 7 ? '白' : L.aci}</td>
+        <td>${esc(L.lt)}</td><td>${L.lw < 0 ? '預設' : (L.lw / 100).toFixed(2)}</td><td class="num">${L.count.toLocaleString()}</td>
+        <td class="num">${lens[i] ? fmtN(lens[i] * unitM(), 2) : ''}</td></tr>`;
+    }).join('');
+  };
+  draw();
+  tab.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-lt]');
+    if (b) { setLayer(+b.dataset.li, b.dataset.lt === 'off' ? 'off' : 'frozen'); return; }
+    const th = e.target.closest('th[data-s]');
+    if (th) { if (sortKey === th.dataset.s) sortDir = -sortDir; else { sortKey = th.dataset.s; sortDir = 1; } draw(); }
+  });
+  d.el.querySelector('#laFilter').addEventListener('input', (e) => { filter = e.target.value.trim().toLowerCase(); draw(); });
+  d.el.querySelector('#laUsed').addEventListener('change', (e) => { onlyUsed = e.target.checked; draw(); });
+  d.el.querySelector('.dlg-foot').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    if (!a) return;
+    if (a === 'csv') { copyText(['圖層\t顏色\t線型\t物件數\t長度(m)', ...rows().map(i => { const L = D.layers[i]; return `${L.name}\t${L.aci}\t${L.lt}\t${L.count}\t${(lens[i] * unitM()).toFixed(3)}`; })].join('\n')); return; }
+    saveLayers();
+    const list = rows();
+    for (const i of list) { const L = D.layers[i]; if (a === 'on') { L.off = false; L.frozen = false; } else if (a === 'off') L.off = true; else L.off = !L.off; }
+    refreshLayerUI(); requestRender();
+  });
+  d.el.querySelector('[data-ok]').onclick = d.close;
+  layerDlg = { close: d.close, refresh: draw };
+}
+
+// ---- 尋找文字
+function findDialog() {
+  const D = S.D;
+  const d = dialog('尋找文字', `<div style="display:flex;gap:6px;margin-bottom:6px"><input type="search" id="fdQ" placeholder="輸入要找的文字，例如 樁號、人孔、800" style="flex:1"><button class="btn" id="fdGo">尋找</button></div>
+    <div class="tablebox" style="max-height:50vh"><table class="ltab" id="fdTab"><tr><th>內容</th><th>圖層</th><th>類型</th></tr></table></div><div class="small muted" id="fdInfo" style="margin-top:4px">點選結果可縮放到該位置。</div>`,
+    `<button class="btn" data-ok>關閉</button>`, { width: 560 });
+  const q = d.el.querySelector('#fdQ'), tab = d.el.querySelector('#fdTab'), info = d.el.querySelector('#fdInfo');
+  let results = [];
+  const go = () => {
+    const s = q.value.trim().toLowerCase();
+    if (!s) return;
+    results = [];
+    D.texts.forEach((t, i) => { if (t.s.toLowerCase().includes(s)) results.push(i); });
+    const shown = results.slice(0, 500);
+    tab.innerHTML = `<tr><th>內容</th><th>圖層</th><th>類型</th></tr>` + shown.map(i => { const t = D.texts[i]; return `<tr class="click" data-ti="${i}"><td>${esc(t.s.replace(/\n/g, ' ').slice(0, 80))}</td><td>${esc(D.layers[t.l]?.name)}</td><td>${esc(typeName(D.ents[t.e]?.t))}</td></tr>`; }).join('');
+    info.textContent = `找到 ${results.length} 筆${results.length > 500 ? '（只列出前 500 筆）' : ''}。點選結果可縮放到該位置。`;
+  };
+  d.el.querySelector('#fdGo').onclick = go;
+  q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+  tab.addEventListener('click', (e) => {
+    const r = e.target.closest('[data-ti]'); if (!r) return;
+    const t = D.texts[+r.dataset.ti];
+    const b = t.bb, m = Math.max(b[2] - b[0], b[3] - b[1]) * 4;
+    zoomTo([b[0] - m, b[1] - m, b[2] + m, b[3] + m]);
+    S.sel.clear(); S.sel.add(t.e); updateSelectionUI();
+    for (const x of tab.querySelectorAll('tr.sel')) x.classList.remove('sel');
+    r.classList.add('sel');
+  });
+  d.el.querySelector('[data-ok]').onclick = d.close;
+  setTimeout(() => q.focus(), 30);
+}
+
+// ---- 圖塊數量
+function blockCountDialog() {
+  const D = S.D;
+  const rows = D.blockCount;
+  const d = dialog('圖塊數量統計', rows.length ? `<div class="tablebox" style="max-height:56vh"><table class="ltab" id="bcTab"><tr><th>圖塊名稱</th><th>數量</th></tr>${rows.map(([n, c]) => `<tr class="click" data-b="${esc(n)}"><td>${esc(n)}</td><td class="num">${c.toLocaleString()}</td></tr>`).join('')}</table></div>
+    <div class="small muted" style="margin-top:4px">統計模型空間中直接插入的圖塊（不含巢狀與匿名圖塊）。點選一列可選取並縮放到全部該圖塊。</div>` : '<p>這張圖沒有插入任何具名圖塊。</p>',
+    `<span class="left"><button class="btn" data-csv>複製表格</button></span><button class="btn" data-ok>關閉</button>`, { width: 440 });
+  d.el.querySelector('[data-ok]').onclick = d.close;
+  d.el.querySelector('[data-csv]').onclick = () => copyText(['圖塊名稱\t數量', ...rows.map(r => r.join('\t'))].join('\n'));
+  const tab = d.el.querySelector('#bcTab');
+  if (tab) tab.addEventListener('click', (e) => {
+    const r = e.target.closest('[data-b]'); if (!r) return;
+    const name = r.dataset.b;
+    S.sel.clear();
+    D.ents.forEach((E, i) => { if (E.t === 'INSERT' && E.p?.name === name) S.sel.add(i); });
+    updateSelectionUI(); zoomToEnts([...S.sel]);
+    msg(`已選取 ${S.sel.size} 個「${name}」。`);
+  });
+}
+
+// ---- 長度 / 面積統計
+function statsDialog(sel) {
+  const D = S.D;
+  const by = new Map();
+  for (const e of sel) {
+    const E = D.ents[e];
+    const key = D.layers[E.l]?.name || '0';
+    let r = by.get(key); if (!r) { r = { n: 0, len: 0, area: 0, types: new Map() }; by.set(key, r); }
+    r.n++;
+    r.types.set(E.t, (r.types.get(E.t) || 0) + 1);
+    if (E.p?.len) r.len += E.p.len;
+    if (E.p?.area && (E.p.closed || E.t === 'CIRCLE' || E.t === 'HATCH')) r.area += E.p.area;
+  }
+  const k = UNIT_M[S.units];
+  const list = [...by.entries()].sort((a, b) => b[1].len - a[1].len);
+  let tl = 0, ta = 0, tn = 0; for (const [, r] of list) { tl += r.len; ta += r.area; tn += r.n; }
+  const d = dialog(`長度 / 面積統計 — ${sel.length} 個物件`, `<div class="tablebox" style="max-height:56vh"><table class="ltab"><tr><th>圖層</th><th>物件數</th><th>長度 (m)</th><th>封閉面積 (m²)</th><th>坪</th><th>類型</th></tr>
+    ${list.map(([n, r]) => `<tr><td>${esc(n)}</td><td class="num">${r.n}</td><td class="num">${fmtN(r.len * k, 3)}</td><td class="num">${r.area ? fmtN(r.area * k * k, 3) : ''}</td><td class="num">${r.area ? fmtN(r.area * k * k / 3.305785, 3) : ''}</td><td>${esc([...r.types.entries()].map(([t, c]) => typeName(t) + '×' + c).join('、'))}</td></tr>`).join('')}
+    <tr><td><b>合計</b></td><td class="num"><b>${tn}</b></td><td class="num"><b>${fmtN(tl * k, 3)}</b></td><td class="num"><b>${ta ? fmtN(ta * k * k, 3) : ''}</b></td><td class="num"><b>${ta ? fmtN(ta * k * k / 3.305785, 3) : ''}</b></td><td></td></tr></table></div>
+    <div class="small muted" style="margin-top:4px">長度含線、聚合線、弧、圓周、雲形線以外的可計算物件；面積只計封閉物件。換算依圖面單位（${S.units}）。</div>`,
+    `<span class="left"><button class="btn" data-csv>複製表格</button></span><button class="btn" data-ok>關閉</button>`, { width: 720 });
+  d.el.querySelector('[data-ok]').onclick = d.close;
+  d.el.querySelector('[data-csv]').onclick = () => copyText(['圖層\t物件數\t長度(m)\t面積(m2)\t坪', ...list.map(([n, r]) => `${n}\t${r.n}\t${(r.len * k).toFixed(3)}\t${(r.area * k * k).toFixed(3)}\t${(r.area * k * k / 3.305785).toFixed(3)}`), `合計\t${tn}\t${(tl * k).toFixed(3)}\t${(ta * k * k).toFixed(3)}\t${(ta * k * k / 3.305785).toFixed(3)}`].join('\n'));
+  msg(`長度合計 = ${lenText(tl)}`, 'res');
+  if (ta) msg(`封閉面積合計 = ${areaText(ta)}`, 'res');
+}
+
+// ---- 選項
+function optionsDialog() {
+  const M = settings.osnapModes;
+  const ck = (k, label) => `<label class="row"><input type="checkbox" data-os="${k}" ${M[k] ? 'checked' : ''}> ${label}</label>`;
+  const d = dialog('選項', `
+    <fieldset><legend>物件鎖點模式（F3 開關）</legend><div class="grid2">
+      ${ck('end', '□ 端點')}${ck('mid', '△ 中點')}${ck('cen', '○ 中心點')}${ck('qua', '◇ 四分點')}${ck('int', '╳ 交點')}${ck('nod', '⊗ 節點')}${ck('ins', '插入點（文字）')}${ck('nea', '⌛ 最近點')}
+    </div></fieldset>
+    <fieldset><legend>顯示</legend>
+      <label class="row">十字游標大小 <input type="number" id="opCross" min="1" max="100" value="${settings.crosshair}" style="width:64px"> %（100 = 全螢幕）</label>
+      <label class="row">文字大小微調 <input type="number" id="opText" min="0.5" max="2" step="0.05" value="${settings.textScale}" style="width:64px"> 倍</label>
+      <label class="row"><input type="checkbox" id="opWheel" ${settings.wheelInvert ? 'checked' : ''}> 反轉滾輪縮放方向</label>
+    </fieldset>`, `<button class="btn" data-ok>確定</button>`, { width: 420 });
+  d.el.querySelector('[data-ok]').onclick = () => {
+    for (const c of d.el.querySelectorAll('[data-os]')) M[c.dataset.os] = c.checked;
+    settings.crosshair = Math.max(1, Math.min(100, +d.el.querySelector('#opCross').value || 5));
+    const ts = Math.max(0.5, Math.min(2, +d.el.querySelector('#opText').value || 1));
+    if (ts !== settings.textScale) { settings.textScale = ts; if (S.D) for (const t of S.D.texts) t.lay = null; }
+    settings.wheelInvert = d.el.querySelector('#opWheel').checked;
+    saveSettings(); requestRender(); d.close();
+  };
+}
+
+// ---- 說明
+function helpDialog() {
+  const rows = [
+    ['OPEN', 'Ctrl+O', '開啟 DWG / DXF'], ['Z / ZOOM', 'Z E、Z W、Z P', '實際範圍 / 視窗 / 前一個'], ['P / PAN', '中鍵拖曳', '即時平移'],
+    ['DI / DIST', '', '量距離（M 多點累計）'], ['AA / AREA', '', '量面積，O 點選封閉物件'], ['ID', '', '點位座標'], ['LI / LIST', '', '列示物件資料'],
+    ['TLEN', '', '選取物件的長度、面積統計（依圖層）'], ['BCOUNT', '', '圖塊數量統計'], ['FIND', '', '尋找圖面文字'],
+    ['LA / LAYER', '', '圖層性質管理員（含各圖層總長）'], ['LAYOFF', '', '點物件關閉其圖層'], ['LAYISO', '', '只顯示選取物件的圖層'], ['LAYUNISO', '', '還原圖層'], ['LAYON', '', '開啟全部圖層'],
+    ['PR', 'Ctrl+1', '特性選項板'], ['RL', '', '紅線標註'], ['RC / REVCLOUD', '', '修訂雲形標註'], ['MKT', '', '文字註記'], ['U', 'Ctrl+Z', '復原標註'],
+    ['PLOT', 'Ctrl+P', '列印 / 存成 PDF'], ['PNGOUT', '', '匯出圖片'], ['DXFOUT', '', 'DWG 轉存 DXF'], ['MKDXF', '', '標註匯出成 DXF（同座標）'],
+    ['UN / UNITS', '', '設定圖面單位'], ['OP', '', '選項（鎖點模式、游標）'], ['RE', '', '重生'],
+  ];
+  const d = dialog('使用說明', `<div class="helpdoc">
+    <h3>基本操作</h3>
+    <p>跟 AutoCAD 一樣：直接用鍵盤打指令縮寫，按 <code>Enter</code> 或 <code>空白鍵</code> 執行；空白鍵在指令列空著時會重複上一個指令。<code>Esc</code> 取消。點滑鼠右鍵等於 Enter。</p>
+    <p><b>滑鼠</b>：滾輪縮放、按住中鍵拖曳平移、雙按中鍵縮放到實際範圍。左鍵點物件可選取；由左往右框選＝完全框住才選（藍色），由右往左＝碰到就選（綠色虛線）。雙按物件開啟特性。</p>
+    <p><b>手機 / 平板</b>：單指拖曳平移、兩指縮放、點一下選取。量測時點一下放點，會自動鎖點到端點、中點、交點等。</p>
+    <p><b>輸入座標</b>：要求指定點時可打 <code>x,y</code>（絕對座標）、<code>@dx,dy</code>（相對座標）、<code>@距離&lt;角度</code>，或直接打一個數字沿游標方向。</p>
+    <h3>量測與單位</h3>
+    <p>距離與面積會同時顯示圖面單位，以及換算的公尺、台尺、平方公尺、坪。圖面單位會從圖檔判斷，圖檔沒設定時依圖面大小推測，可在狀態列「單位」修改。</p>
+    <p>F3 物件鎖點、F7 格線、F8 正交。量測結果會以紅色標註留在圖上，可用 U 復原，也會隨匯出圖片 / 列印一起輸出。</p>
+    <h3>中文亂碼</h3>
+    <p>舊版 DWG / DXF 常用 Big5。預設「自動」會判斷 Big5 或 UTF-8；如果還是亂碼，在狀態列「編碼」改選後會重新讀取。</p>
+    <h3>指令一覽</h3>
+    <table><tr><th>指令</th><th>快速鍵</th><th>說明</th></tr>${rows.map(r => `<tr><td><code>${r[0]}</code></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</table>
+    <h3>限制</h3>
+    <p>只檢視模型空間；配置（圖紙空間）、3D 實體、OLE 物件、外部參考與影像內容不顯示。字型以系統字型代替 SHX，字寬可能略有差異。圖檔只在本機處理，不會上傳到任何伺服器。</p>
+    <h3>安裝成 App</h3>
+    <p>iPhone / iPad：用 Safari 開啟，按「分享」→「加入主畫面」。Android / 電腦 Chrome、Edge：網址列的安裝圖示或選單「安裝應用程式」。安裝後沒有網路也能使用。</p>
+  </div>`, `<button class="btn" data-ok>關閉</button>`, { width: 700 });
+  d.el.querySelector('[data-ok]').onclick = d.close;
+}
+
+// ---- 匯出 / 列印
+function exportDialog(mode) {
+  const isPrint = mode === 'print';
+  const d = dialog(isPrint ? '列印 / 存成 PDF' : '匯出圖片', `
+    <fieldset><legend>範圍</legend>
+      <label class="row"><input type="radio" name="exR" value="view" checked> 目前畫面</label>
+      <label class="row"><input type="radio" name="exR" value="ext"> 實際範圍（整張圖）</label></fieldset>
+    <fieldset><legend>色彩</legend>
+      <label class="row"><input type="radio" name="exC" value="mono" ${isPrint ? 'checked' : ''}> 白底黑線（單色列印）</label>
+      <label class="row"><input type="radio" name="exC" value="light" ${isPrint ? '' : ''}> 白底彩色</label>
+      <label class="row"><input type="radio" name="exC" value="cur" ${isPrint ? '' : 'checked'}> 目前背景</label></fieldset>
+    <fieldset><legend>其他</legend>
+      <label class="row"><input type="checkbox" id="exMk" checked> 包含紅線、量測等標註</label>
+      <label class="row"><input type="checkbox" id="exLw" ${settings.lwt ? 'checked' : ''}> 顯示線寬</label>
+      <label class="row">解析度 <select id="exRes"><option value="2000">一般（2000 px）</option><option value="3500" ${isPrint ? 'selected' : ''}>高（3500 px）</option><option value="6000">很高（6000 px）</option></select></label>
+      ${isPrint ? `<label class="row">紙張方向 <select id="exOri"><option value="auto">自動</option><option value="landscape">橫向</option><option value="portrait">直向</option></select></label>` : ''}
+    </fieldset>${isPrint ? '<p class="small muted">按「列印」後在列印視窗選擇印表機，或選「另存為 PDF」。</p>' : ''}`,
+    `<button class="btn" data-go>${isPrint ? '列印' : '匯出 PNG'}</button><button class="btn" data-cancel>取消</button>`, { width: 380 });
+  d.el.querySelector('[data-cancel]').onclick = d.close;
+  d.el.querySelector('[data-go]').onclick = async () => {
+    const range = d.el.querySelector('[name=exR]:checked').value;
+    const color = d.el.querySelector('[name=exC]:checked').value;
+    const withMk = d.el.querySelector('#exMk').checked;
+    const lwt = d.el.querySelector('#exLw').checked;
+    const res = +d.el.querySelector('#exRes').value;
+    const ori = isPrint ? d.el.querySelector('#exOri').value : 'auto';
+    d.close();
+    const canvas = renderImage(range, color, withMk, lwt, res);
+    if (!canvas) return;
+    if (isPrint) printCanvas(canvas, ori);
+    else canvas.toBlob((b) => { download(b, S.file.name.replace(/\.(dwg|dxf)$/i, '') + '.png'); msg(`已匯出 PNG（${canvas.width}×${canvas.height}）。`, 'res'); }, 'image/png');
+  };
+}
+function renderImage(range, color, withMk, lwt, res) {
+  const D = S.D;
+  let v, W, H;
+  if (range === 'ext') {
+    const e = D.ext; const w = e[2] - e[0], h = e[3] - e[1];
+    const ar = w / Math.max(h, 1e-9);
+    W = ar >= 1 ? res : Math.round(res * ar); H = ar >= 1 ? Math.round(res / ar) : res;
+    W = Math.max(200, W); H = Math.max(200, H);
+    const s = Math.min(W / (w * 1.04), H / (h * 1.04));
+    v = { cx: (e[0] + e[2]) / 2, cy: (e[1] + e[3]) / 2, s };
+  } else {
+    const k = res / Math.max(S.W, S.H);
+    W = Math.round(S.W * k); H = Math.round(S.H * k);
+    v = { cx: S.view.cx, cy: S.view.cy, s: S.view.s * k };
+  }
+  if (W * H > 40e6) { const f = Math.sqrt(40e6 / (W * H)); W = Math.round(W * f); H = Math.round(H * f); v.s *= f; }
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const cx = c.getContext('2d');
+  const T = color === 'mono' ? THEMES.print : color === 'light' ? THEMES.light : theme();
+  const lineScale = Math.max(1, Math.min(W, H) / 1400);
+  renderTo(cx, v, W, H, 1, { theme: T, sel: false, grid: false, lwt, lineScale });
+  if (withMk) { cx.setTransform(1, 0, 0, 1, 0, 0); drawMarkups(cx, v, W, H, T, lineScale); }
+  return c;
+}
+function printCanvas(canvas, ori) {
+  const url = canvas.toDataURL('image/png');
+  const area = A.$('#printArea');
+  const o = ori === 'auto' ? (canvas.width >= canvas.height ? 'landscape' : 'portrait') : ori;
+  area.innerHTML = `<style>@page{size:${o};margin:8mm}</style><img src="${url}" alt="列印">`;
+  const img = area.querySelector('img');
+  const go = () => { try { window.print(); } catch { msg('此環境無法列印，請改用「匯出圖片」。', 'err'); } };
+  if (img.complete) setTimeout(go, 50); else img.onload = () => setTimeout(go, 50);
+}
+
+function download(blob, name) {
+  const a = document.createElement('a');
+  const url = URL.createObjectURL(blob);
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); msg('已複製到剪貼簿，可直接貼到 Excel。', 'res'); }
+  catch {
+    const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); msg('已複製到剪貼簿。', 'res'); } catch { msg('無法複製。', 'err'); }
+    ta.remove();
+  }
+}
+
+// ---- 標註 DXF（R12，所有版本 AutoCAD 都能開）
+function markupDXF() {
+  const ox = S.D.origin[0], oy = S.D.origin[1];
+  const out = [];
+  const g = (c, v) => { out.push(String(c), String(v)); };
+  const uni = (s) => [...s].map(ch => { const c = ch.codePointAt(0); return c < 128 ? ch : c <= 0xffff ? '\\U+' + c.toString(16).toUpperCase().padStart(4, '0') : '?'; }).join('');
+  const N = (v) => (Math.round(v * 1e6) / 1e6).toString();
+  g(0, 'SECTION'); g(2, 'HEADER'); g(9, '$ACADVER'); g(1, 'AC1009'); g(9, '$DWGCODEPAGE'); g(3, 'ANSI_950'); g(0, 'ENDSEC');
+  g(0, 'SECTION'); g(2, 'TABLES');
+  g(0, 'TABLE'); g(2, 'LAYER'); g(70, 1); g(0, 'LAYER'); g(2, 'MARKUP'); g(70, 0); g(62, 1); g(6, 'CONTINUOUS'); g(0, 'ENDTAB');
+  g(0, 'ENDSEC');
+  g(0, 'SECTION'); g(2, 'ENTITIES');
+  const poly = (pts, closed, bulge = 0) => {
+    g(0, 'POLYLINE'); g(8, 'MARKUP'); g(66, 1); g(10, 0); g(20, 0); g(30, 0); g(70, closed ? 1 : 0);
+    for (const p of pts) { g(0, 'VERTEX'); g(8, 'MARKUP'); g(10, N(p[0] + ox)); g(20, N(p[1] + oy)); g(30, 0); if (bulge) g(42, bulge); }
+    g(0, 'SEQEND'); g(8, 'MARKUP');
+  };
+  const text = (p, h, s) => {
+    const lines = s.split('\n');
+    lines.forEach((l, i) => { g(0, 'TEXT'); g(8, 'MARKUP'); g(10, N(p[0] + ox)); g(20, N(p[1] + oy - i * h * 1.5)); g(30, 0); g(40, N(h)); g(1, uni(l)); });
+  };
+  const hNow = 3.5 / S.view.s * 4;
+  for (const m of S.markups) {
+    if (m.type === 'line') poly(m.pts, false);
+    else if (m.type === 'cloud') poly(m.pts, true, m.b);
+    else if (m.type === 'area') { poly(m.pts, true); let cx = 0, cy = 0; for (const p of m.pts) { cx += p[0]; cy += p[1]; } text([cx / m.pts.length, cy / m.pts.length], hNow, m.label.replace(' ／ ', '  ')); }
+    else if (m.type === 'dist') { poly(m.pts, false); text([(m.pts[0][0] + m.pts[1][0]) / 2, (m.pts[0][1] + m.pts[1][1]) / 2], hNow, m.label); }
+    else if (m.type === 'text') text(m.pts[0], m.h, m.text);
+    else if (m.type === 'id') text(m.pts[0], hNow, m.label);
+  }
+  g(0, 'ENDSEC'); g(0, 'EOF');
+  return out.join('\r\n') + '\r\n';
+}
+
+export { getPoint, getString };

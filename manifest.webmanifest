@@ -1,0 +1,20 @@
+{
+  "name": "CAD 看圖 - DWG / DXF 檢視器",
+  "short_name": "CAD 看圖",
+  "description": "AutoCAD 經典介面的 DWG / DXF 看圖工具，圖檔只在裝置上處理。",
+  "lang": "zh-Hant",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#d4d0c8",
+  "theme_color": "#0a246a",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "file_handlers": [
+    { "action": "./", "accept": { "application/acad": [".dwg"], "image/vnd.dxf": [".dxf"] } }
+  ]
+}

@@ -1,0 +1,992 @@
+// CAD 看圖 — AutoCAD 經典介面的 DWG / DXF 檢視器
+import { ACI } from './aci.js';
+import { initCommands } from './commands.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------------------------------------------------------------- 設定
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('cadv:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('cadv:' + k, JSON.stringify(v)); } catch { } },
+};
+export const settings = Object.assign({
+  theme: 'dark', crosshair: 5, osnapModes: { end: true, mid: true, cen: true, qua: false, int: true, nod: true, ins: true, nea: false },
+  grid: false, ortho: false, osnap: true, lwt: false, encoding: 'auto', wheelInvert: false, textScale: 1,
+}, store.get('settings', {}));
+export function saveSettings() { store.set('settings', settings); }
+
+export const THEMES = {
+  dark: { bg: '#000000', fg: '#ffffff', grid: '#262626', grid2: '#3a3a3a', cross: '#ffffff', snap: '#ffd400', mk: '#ff3b30', sel: '#5aa0ff' },
+  gray: { bg: '#212830', fg: '#ffffff', grid: '#2c3540', grid2: '#3a4552', cross: '#ffffff', snap: '#ffd400', mk: '#ff4d40', sel: '#5aa0ff' },
+  light: { bg: '#ffffff', fg: '#000000', grid: '#ececec', grid2: '#d6d6d6', cross: '#000000', snap: '#d48a00', mk: '#e00000', sel: '#0060ff' },
+  blue: { bg: '#0d3b7a', fg: '#eaf3ff', grid: '#164a90', grid2: '#2058a2', cross: '#ffffff', snap: '#ffe066', mk: '#ff5a4f', sel: '#ffe066', mono: '#dcebff' },
+  print: { bg: '#ffffff', fg: '#000000', grid: '#fff', grid2: '#fff', cross: '#000', snap: '#000', mk: '#e00000', sel: '#000', mono: '#000000' },
+};
+
+// ---------------------------------------------------------------- 狀態
+export const S = {
+  D: null,                 // 目前圖檔
+  file: null,              // {name, size, buf}
+  view: { cx: 0, cy: 0, s: 1 },
+  W: 0, H: 0, dpr: 1,
+  sel: new Set(),          // 選取的頂層物件
+  markups: [], redo: [],
+  units: 'mm',
+  mouse: null,             // {sx, sy} 螢幕座標
+  snap: null,              // 目前鎖點
+  rubber: null,            // 指令預覽繪製函式
+  winSel: null,            // 視窗選取 {x0,y0,x1,y1}
+  viewStack: [],
+  panMode: false,
+  touch: matchMedia('(pointer: coarse)').matches,
+};
+
+const cv = $('#cv'), ov = $('#ov'), viewEl = $('#view');
+const ctx = cv.getContext('2d', { alpha: false });
+const octx = ov.getContext('2d');
+const hist = $('#cmdhist'), promptEl = $('#prompt'), cmdin = $('#cmdin');
+
+// ---------------------------------------------------------------- 指令列輸出
+export function msg(text, cls) {
+  const d = document.createElement('div');
+  if (cls) d.className = cls;
+  d.textContent = text;
+  hist.appendChild(d);
+  while (hist.childElementCount > 400) hist.firstElementChild.remove();
+  hist.scrollTop = hist.scrollHeight;
+}
+export function setPrompt(p) { promptEl.textContent = p; }
+
+// ---------------------------------------------------------------- 單位
+export const UNIT_M = { mm: 0.001, cm: 0.01, m: 1, in: 0.0254, ft: 0.3048 };
+export const fmt = (v, d = 4) => (v == null || !isFinite(v)) ? '-' : (Math.abs(v) < 1e-12 ? 0 : v).toFixed(d);
+export const fmtN = (v, d = 2) => (v == null || !isFinite(v)) ? '-' : Number(v.toFixed(d)).toLocaleString('zh-TW', { maximumFractionDigits: d, minimumFractionDigits: d });
+export function lenText(v) {
+  const m = v * UNIT_M[S.units];
+  return `${fmt(v)}（= ${fmtN(m, 3)} m = ${fmtN(m / 0.30303, 2)} 台尺）`;
+}
+export function areaText(v) {
+  const k = UNIT_M[S.units];
+  const m2 = v * k * k;
+  return `${fmt(v)}（= ${fmtN(m2, 3)} m² = ${fmtN(m2 / 3.305785, 3)} 坪）`;
+}
+export function lenShort(v) { const m = v * UNIT_M[S.units]; return m >= 1 ? `${fmtN(m, 3)} m` : `${fmtN(m * 100, 1)} cm`; }
+export function areaShort(v) { const k = UNIT_M[S.units]; const m2 = v * k * k; return `${fmtN(m2, 2)} m² ／ ${fmtN(m2 / 3.305785, 2)} 坪`; }
+export const wx = (x) => x + (S.D ? S.D.origin[0] : 0);
+export const wy = (y) => y + (S.D ? S.D.origin[1] : 0);
+
+// ---------------------------------------------------------------- Worker
+const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+let reqId = 0;
+const waiting = new Map();
+worker.onmessage = (ev) => {
+  const m = ev.data;
+  if (m.type === 'progress') { $('#loadMsg').textContent = m.msg; return; }
+  const w = waiting.get(m.id);
+  if (!w) return;
+  waiting.delete(m.id);
+  if (m.type === 'error') w.rej(new Error(m.msg)); else w.res(m);
+};
+worker.onerror = (e) => { for (const w of waiting.values()) w.rej(new Error('背景程序錯誤：' + (e.message || ''))); waiting.clear(); };
+export function callWorker(msgObj, transfer) {
+  const id = ++reqId;
+  return new Promise((res, rej) => { waiting.set(id, { res, rej }); worker.postMessage({ ...msgObj, id }, transfer || []); });
+}
+export function loading(on, text) { $('#loading').hidden = !on; if (text) $('#loadMsg').textContent = text; }
+
+export async function openFile(file) {
+  const buf = await file.arrayBuffer();
+  S.file = { name: file.name, size: file.size, buf };
+  await loadBuffer();
+}
+export async function loadBuffer() {
+  const f = S.file;
+  if (!f) return;
+  loading(true, '讀取檔案…');
+  const t0 = performance.now();
+  try {
+    const copy = f.buf.slice(0);
+    const m = await callWorker({ type: 'open', buf: copy, name: f.name, encoding: settings.encoding }, [copy]);
+    setDoc(m.res);
+    const D = S.D;
+    const sec = ((performance.now() - t0) / 1000).toFixed(1);
+    msg(`已開啟 ${f.name}（${(f.size / 1048576).toFixed(2)} MB，${D.ents.length.toLocaleString()} 個物件，${D.layers.length} 個圖層，${sec} 秒）`, 'res');
+    const encName = { 'utf-8': 'UTF-8', big5: 'Big5', gbk: 'GBK', unicode: 'Unicode', none: '不轉換' }[D.info.encoding] || D.info.encoding;
+    msg(`中文編碼：${encName}${settings.encoding === 'auto' ? '（自動判斷）' : ''}　圖面單位：${unitLabel(S.units)}${D.info.insunits ? '' : '（圖檔未設定，已推測）'}`);
+  } catch (err) {
+    msg('無法開啟：' + err.message, 'err');
+  } finally {
+    loading(false);
+  }
+}
+const unitLabel = (u) => ({ mm: '公釐 mm', cm: '公分 cm', m: '公尺 m', in: '英吋', ft: '英尺' }[u]);
+
+// ---------------------------------------------------------------- 圖檔索引
+function setDoc(D) {
+  const n = D.pk.length;
+  // 物件 → 圖元範圍
+  const ne = D.ents.length;
+  D.entP0 = new Int32Array(ne).fill(-1); D.entP1 = new Int32Array(ne).fill(-1);
+  D.entT0 = new Int32Array(ne).fill(-1); D.entT1 = new Int32Array(ne).fill(-1);
+  for (let i = 0; i < n; i++) { const e = D.pe[i]; if (D.entP0[e] < 0) D.entP0[e] = i; D.entP1[e] = i + 1; }
+  D.texts.forEach((t, i) => { if (D.entT0[t.e] < 0) D.entT0[t.e] = i; D.entT1[t.e] = i + 1; });
+  // 物件外框
+  D.entBB = new Float64Array(ne * 4);
+  for (let e = 0; e < ne; e++) {
+    let b0 = Infinity, b1 = Infinity, b2 = -Infinity, b3 = -Infinity;
+    if (D.entP0[e] >= 0) for (let i = D.entP0[e]; i < D.entP1[e]; i++) {
+      if (D.pf[i] & 20) continue;
+      b0 = Math.min(b0, D.pb[4 * i]); b1 = Math.min(b1, D.pb[4 * i + 1]); b2 = Math.max(b2, D.pb[4 * i + 2]); b3 = Math.max(b3, D.pb[4 * i + 3]);
+    }
+    if (D.entT0[e] >= 0) for (let i = D.entT0[e]; i < D.entT1[e]; i++) {
+      const bb = D.texts[i].bb; b0 = Math.min(b0, bb[0]); b1 = Math.min(b1, bb[1]); b2 = Math.max(b2, bb[2]); b3 = Math.max(b3, bb[3]);
+    }
+    D.entBB[4 * e] = b0; D.entBB[4 * e + 1] = b1; D.entBB[4 * e + 2] = b2; D.entBB[4 * e + 3] = b3;
+  }
+  // 分格（加速繪製與點選）
+  const ext = D.ext;
+  const w = Math.max(ext[2] - ext[0], 1e-9), h = Math.max(ext[3] - ext[1], 1e-9);
+  const N = Math.max(1, Math.min(48, Math.round(Math.sqrt((n + D.texts.length) / 1200))));
+  D.N = N; D.tw = w / N; D.th = h / N;
+  const mkTile = () => ({ bb: [Infinity, Infinity, -Infinity, -Infinity], groups: new Map(), fills: [], lines: [], points: [], prims: [], texts: [] });
+  D.tiles = Array.from({ length: N * N + 1 }, mkTile);
+  const big = Math.max(w, h) * 0.6;
+  const tileOf = (b) => {
+    if (b[2] - b[0] > big || b[3] - b[1] > big) return N * N;
+    const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2;
+    const ix = Math.min(N - 1, Math.max(0, Math.floor((cx - ext[0]) / D.tw)));
+    const iy = Math.min(N - 1, Math.max(0, Math.floor((cy - ext[1]) / D.th)));
+    return iy * N + ix;
+  };
+  const tb = [0, 0, 0, 0];
+  for (let i = 0; i < n; i++) {
+    tb[0] = D.pb[4 * i]; tb[1] = D.pb[4 * i + 1]; tb[2] = D.pb[4 * i + 2]; tb[3] = D.pb[4 * i + 3];
+    const ti = (D.pf[i] & 20) ? N * N : tileOf(tb);
+    const T = D.tiles[ti];
+    T.prims.push(i);
+    if (tb[0] < T.bb[0]) T.bb[0] = tb[0]; if (tb[1] < T.bb[1]) T.bb[1] = tb[1]; if (tb[2] > T.bb[2]) T.bb[2] = tb[2]; if (tb[3] > T.bb[3]) T.bb[3] = tb[3];
+    const k = D.pk[i];
+    if (k === 3) { T.points.push(i); continue; }
+    const pat = D.ltypes[D.plt[i]]?.pat;
+    const key = k + '|' + D.pl[i] + '|' + D.pc[i] + '|' + (pat ? D.plt[i] + '|' + D.pls[i] : '0') + '|' + D.plw[i] + '|' + (D.pf[i] & 8);
+    let g = T.groups.get(key);
+    if (!g) {
+      g = { k, layer: D.pl[i], color: D.pc[i], lt: pat ? D.plt[i] : 0, lts: D.pls[i], lw: D.plw[i], alpha: !!(D.pf[i] & 8), prims: [], path: null };
+      T.groups.set(key, g);
+      (k === 1 ? T.fills : T.lines).push(g);
+    }
+    g.prims.push(i);
+  }
+  D.texts.forEach((t, i) => {
+    const ti = tileOf(t.bb); const T = D.tiles[ti]; T.texts.push(i);
+    const b = t.bb; if (b[0] < T.bb[0]) T.bb[0] = b[0]; if (b[1] < T.bb[1]) T.bb[1] = b[1]; if (b[2] > T.bb[2]) T.bb[2] = b[2]; if (b[3] > T.bb[3]) T.bb[3] = b[3];
+  });
+  for (const T of D.tiles) { T.ox = isFinite(T.bb[0]) ? (T.bb[0] + T.bb[2]) / 2 : 0; T.oy = isFinite(T.bb[1]) ? (T.bb[1] + T.bb[3]) / 2 : 0; }
+  D.tiles = D.tiles.filter(T => T.prims.length || T.texts.length);
+  D.layerSaved = null;
+  // 單位
+  const iu = D.info.insunits;
+  S.units = iu === 4 ? 'mm' : iu === 5 ? 'cm' : iu === 6 ? 'm' : iu === 1 ? 'in' : iu === 2 ? 'ft' : (Math.hypot(w, h) > 20000 ? 'mm' : 'm');
+  $('#unitSel').value = S.units;
+  S.D = D;
+  S.sel.clear();
+  S.markups = loadMarkups();
+  S.redo = [];
+  S.viewStack = [];
+  $('#welcome').hidden = true;
+  $('#ttl').textContent = `CAD 看圖 - [${D.info.name}]`;
+  document.title = `${D.info.name} - CAD 看圖`;
+  // 配置頁籤
+  $('#layoutTabs').innerHTML = (D.layouts || []).map(n => `<button class="tab dis" data-layout="${esc(n)}">${esc(n)}</button>`).join('');
+  zoomExtents(false);
+  refreshLayerUI();
+  updateSelectionUI();
+}
+
+// ---------------------------------------------------------------- 檢視轉換
+export const toScreen = (x, y, v = S.view, W = S.W, H = S.H) => [(x - v.cx) * v.s + W / 2, H / 2 - (y - v.cy) * v.s];
+export const toWorld = (sx, sy, v = S.view, W = S.W, H = S.H) => [(sx - W / 2) / v.s + v.cx, (H / 2 - sy) / v.s + v.cy];
+
+export function zoomTo(b, push = true, pad = 1.06) {
+  if (!b || !isFinite(b[0])) return;
+  if (push) pushView();
+  const w = Math.max(b[2] - b[0], 1e-9), h = Math.max(b[3] - b[1], 1e-9);
+  S.view.cx = (b[0] + b[2]) / 2; S.view.cy = (b[1] + b[3]) / 2;
+  S.view.s = Math.min((S.W || 800) / (w * pad), (S.H || 600) / (h * pad));
+  if (!isFinite(S.view.s) || S.view.s <= 0) S.view.s = 1;
+  if (b[2] - b[0] < 1e-9 && b[3] - b[1] < 1e-9) S.view.s = 1;
+  requestRender();
+}
+export function zoomExtents(push = true) { if (S.D) zoomTo(S.D.ext, push); }
+export function pushView() { S.viewStack.push({ ...S.view }); if (S.viewStack.length > 50) S.viewStack.shift(); }
+export function zoomPrev() { const v = S.viewStack.pop(); if (v) { Object.assign(S.view, v); requestRender(); return true; } return false; }
+
+// ---------------------------------------------------------------- 繪製
+const FONT = '"Microsoft JhengHei","PingFang TC","Noto Sans TC","Heiti TC","Hiragino Sans",sans-serif';
+const TEXTK = 1.2;
+let renderQueued = false, lastRenderMs = 0, quickTimer = 0, interacting = false;
+const snap = document.createElement('canvas');
+let snapView = null;
+
+export function theme() { return THEMES[settings.theme] || THEMES.dark; }
+export function layerHidden(li) { const L = S.D.layers[li]; return !L || L.off || L.frozen; }
+
+const colorCache = new Map();
+function cssColor(c, T) {
+  if (T.mono) return c === -1 ? T.bg : T.mono;
+  if (c === -7) return T.fg;
+  if (c === -1) return T.bg;
+  if (T.bg === '#ffffff' && c === 0xffffff) return '#000000';
+  let s = colorCache.get(c);
+  if (!s) { s = '#' + (c >>> 0 & 0xffffff).toString(16).padStart(6, '0'); colorCache.set(c, s); }
+  return s;
+}
+const lwPx = (lw, on) => { if (!on) return 1; const v = lw < 0 ? 25 : lw; return v <= 25 ? 1 : Math.max(1, v / 100 * 3.78); };
+
+function groupPath(D, T, g) {
+  if (g.path) return g.path;
+  const p = new Path2D();
+  const P = D.pts, ox = T.ox, oy = T.oy;
+  for (const i of g.prims) {
+    const s = D.ps[i], n = D.pn[i], k = D.pk[i];
+    if (k === 2) {
+      for (let j = 0; j + 1 < n; j += 2) { const a = 2 * (s + j); p.moveTo(P[a] - ox, P[a + 1] - oy); p.lineTo(P[a + 2] - ox, P[a + 3] - oy); }
+    } else if (k === 1) {
+      let off = s;
+      for (let r = 0; r < D.prn[i]; r++) {
+        const rn = D.rings[D.prs[i] + r];
+        p.moveTo(P[2 * off] - ox, P[2 * off + 1] - oy);
+        for (let j = 1; j < rn; j++) p.lineTo(P[2 * (off + j)] - ox, P[2 * (off + j) + 1] - oy);
+        p.closePath(); off += rn;
+      }
+    } else {
+      p.moveTo(P[2 * s] - ox, P[2 * s + 1] - oy);
+      if (n === 1) p.lineTo(P[2 * s] - ox + 1e-9, P[2 * s + 1] - oy);
+      for (let j = 1; j < n; j++) p.lineTo(P[2 * (s + j)] - ox, P[2 * (s + j) + 1] - oy);
+      if (D.pf[i] & 1) p.closePath();
+    }
+  }
+  g.path = p;
+  return p;
+}
+function dashFor(D, g, s) {
+  if (!g.lt) return null;
+  const pat = D.ltypes[g.lt]?.pat;
+  if (!pat) return null;
+  const k = g.lts || 1;
+  const out = [];
+  let total = 0;
+  for (const v of pat) {
+    const isGap = v < 0;
+    const len = v === 0 ? 1.2 / s : Math.abs(v) * k;
+    total += len;
+    if (out.length && (out.length % 2 === 1) === isGap) out[out.length - 1] += len; // 合併
+    else if (!out.length && isGap) { out.push(1e-9, len); }
+    else out.push(len);
+  }
+  if (out.length % 2) out.push(1e-9);
+  const px = total * s;
+  if (px < 3 || px > 20000) return null;
+  return out;
+}
+
+export function requestRender(quick) {
+  if (quick && lastRenderMs > 35 && snapView) {
+    interacting = true;
+    clearTimeout(quickTimer);
+    quickTimer = setTimeout(() => { interacting = false; requestRender(); }, 160);
+  }
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => {
+    renderQueued = false;
+    if (interacting) drawQuick(); else fullRender();
+    drawOverlay();
+  });
+}
+function drawQuick() {
+  const { W, H, dpr } = S, v = S.view, sv = snapView;
+  const k = v.s / sv.s;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = theme().bg; ctx.fillRect(0, 0, W, H);
+  const dx = W / 2 * (1 - k) + (sv.cx - v.cx) * v.s;
+  const dy = H / 2 * (1 - k) - (sv.cy - v.cy) * v.s;
+  ctx.imageSmoothingEnabled = k < 1;
+  ctx.drawImage(snap, 0, 0, snap.width, snap.height, dx, dy, W * k, H * k);
+}
+function fullRender() {
+  const t0 = performance.now();
+  renderTo(ctx, S.view, S.W, S.H, S.dpr, { theme: theme(), sel: true, grid: settings.grid, lwt: settings.lwt });
+  lastRenderMs = performance.now() - t0;
+  if (S.D) {
+    if (snap.width !== cv.width || snap.height !== cv.height) { snap.width = cv.width; snap.height = cv.height; }
+    snap.getContext('2d').drawImage(cv, 0, 0);
+    snapView = { ...S.view };
+  }
+}
+
+// 通用繪製（螢幕、匯出、列印共用）
+export function renderTo(c, v, W, H, dpr, opt) {
+  const T = opt.theme;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.globalAlpha = 1;
+  c.fillStyle = T.bg; c.fillRect(0, 0, W, H);
+  const D = S.D;
+  if (!D) return;
+  const s = v.s;
+  const vx0 = v.cx - W / 2 / s, vx1 = v.cx + W / 2 / s, vy0 = v.cy - H / 2 / s, vy1 = v.cy + H / 2 / s;
+  if (opt.grid) drawGrid(c, v, W, H, dpr, T);
+  const vis = D.tiles.filter(t => t.bb[2] >= vx0 && t.bb[0] <= vx1 && t.bb[3] >= vy0 && t.bb[1] <= vy1);
+  const setT = (t) => c.setTransform(dpr * s, 0, 0, -dpr * s, dpr * ((t.ox - v.cx) * s + W / 2), dpr * (H / 2 + (v.cy - t.oy) * s));
+  c.lineJoin = 'round'; c.lineCap = 'butt';
+  // 1. 填滿
+  for (const t of vis) {
+    if (!t.fills.length) continue;
+    setT(t);
+    for (const g of t.fills) {
+      if (layerHidden(g.layer)) continue;
+      c.fillStyle = cssColor(g.color, T);
+      c.globalAlpha = g.alpha ? 0.35 : 1;
+      c.fill(groupPath(D, t, g), 'evenodd');
+    }
+  }
+  c.globalAlpha = 1;
+  // 2. 線
+  for (const t of vis) {
+    if (!t.lines.length) continue;
+    setT(t);
+    for (const g of t.lines) {
+      if (layerHidden(g.layer)) continue;
+      c.strokeStyle = cssColor(g.color, T);
+      c.lineWidth = lwPx(g.lw, opt.lwt) / s * (opt.lineScale || 1);
+      const d = dashFor(D, g, s);
+      c.setLineDash(d || []);
+      c.stroke(groupPath(D, t, g));
+    }
+  }
+  c.setLineDash([]);
+  // 3. 點
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (const t of vis) {
+    for (const i of t.points) {
+      if (layerHidden(D.pl[i])) continue;
+      const [x, y] = toScreen(D.pts[2 * D.ps[i]], D.pts[2 * D.ps[i] + 1], v, W, H);
+      c.fillStyle = cssColor(D.pc[i], T);
+      c.fillRect(x - 1, y - 1, 2, 2);
+    }
+  }
+  // 4. 文字
+  c.textBaseline = 'alphabetic';
+  for (const t of vis) {
+    for (const i of t.texts) {
+      const tx = D.texts[i];
+      if (layerHidden(tx.l)) continue;
+      const b = tx.bb;
+      if (b[2] < vx0 || b[0] > vx1 || b[3] < vy0 || b[1] > vy1) continue;
+      drawText(c, tx, v, W, H, dpr, cssColor(tx.c, T));
+    }
+  }
+  // 5. 選取
+  if (opt.sel && S.sel.size) drawSelection(c, v, W, H, dpr, T);
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function drawGrid(c, v, W, H, dpr, T) {
+  const s = v.s;
+  let step = Math.pow(10, Math.ceil(Math.log10(25 / s)));
+  if (step * s / 5 >= 25) step /= 5; else if (step * s / 2 >= 25) step /= 2;
+  const [x0, y1] = toWorld(0, 0, v, W, H), [x1, y0] = toWorld(W, H, v, W, H);
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.lineWidth = 1;
+  const major = step * 5;
+  for (const [st, col] of [[step, T.grid], [major, T.grid2]]) {
+    c.strokeStyle = col; c.beginPath();
+    for (let x = Math.ceil(x0 / st) * st; x <= x1; x += st) { const sx = Math.round(toScreen(x, 0, v, W, H)[0]) + 0.5; c.moveTo(sx, 0); c.lineTo(sx, H); }
+    for (let y = Math.ceil(y0 / st) * st; y <= y1; y += st) { const sy = Math.round(toScreen(0, y, v, W, H)[1]) + 0.5; c.moveTo(0, sy); c.lineTo(W, sy); }
+    c.stroke();
+  }
+}
+
+const charCache = new Map();
+let measureCtx = null;
+function charW100(ch) {
+  let w = charCache.get(ch);
+  if (w === undefined) {
+    if (!measureCtx) { measureCtx = document.createElement('canvas').getContext('2d'); measureCtx.font = `100px ${FONT}`; }
+    w = measureCtx.measureText(ch).width;
+    charCache.set(ch, w);
+  }
+  return w;
+}
+function strW100(s) { let w = 0; for (const ch of s) w += charW100(ch); return w; }
+function layoutText(tx) {
+  if (tx.lay) return tx.lay;
+  const raw = tx.s.split('\n');
+  const lines = [];
+  const K = TEXTK * settings.textScale;
+  const maxW = tx.ww > 0 ? tx.ww / (tx.h * K) * 100 / (tx.wf || 1) * 1.02 : 0;
+  for (const r of raw) {
+    if (!maxW) { lines.push({ s: r, w: strW100(r) }); continue; }
+    let curS = '', curW = 0, lastSp = -1;
+    for (const ch of r) {
+      const cw = charW100(ch);
+      if (curW + cw > maxW && curS) {
+        if (lastSp > 0 && ch.charCodeAt(0) < 0x2e80) {
+          const head = curS.slice(0, lastSp), tail = curS.slice(lastSp + 1);
+          lines.push({ s: head, w: strW100(head) }); curS = tail; curW = strW100(tail);
+        } else { lines.push({ s: curS, w: curW }); curS = ''; curW = 0; }
+        lastSp = -1;
+        if (ch === ' ') continue;
+      }
+      if (ch === ' ') lastSp = curS.length;
+      curS += ch; curW += cw;
+    }
+    lines.push({ s: curS, w: curW });
+  }
+  tx.lay = lines;
+  return lines;
+}
+function drawText(c, tx, v, W, H, dpr, col) {
+  const K = TEXTK * settings.textScale;
+  const px = tx.h * v.s;
+  if (px < 1.3) return;
+  const [sx, sy] = toScreen(tx.x, tx.y, v, W, H);
+  c.setTransform(dpr, 0, 0, dpr, dpr * sx, dpr * sy);
+  if (tx.r) c.rotate(-tx.r);
+  const lines = layoutText(tx);
+  const fs = px * K;
+  let xs = tx.wf || 1;
+  if (tx.fit && lines[0]) { const w = lines[0].w / 100 * fs; if (w > 0) xs = tx.fit * v.s / w; }
+  if (xs !== 1) c.scale(xs, 1);
+  const lh = px * 1.6667 * (tx.ls || 1);
+  const tot = px + (lines.length - 1) * lh;
+  let base;
+  if (tx.mt) base = (tx.att <= 3 ? 0 : tx.att <= 6 ? -tot / 2 : -tot) + px;
+  else base = tx.ay * px;
+  c.fillStyle = col;
+  if (px < 4.5) {
+    c.globalAlpha = 0.55;
+    for (let i = 0; i < lines.length; i++) { const w = lines[i].w / 100 * fs; if (w > 0) c.fillRect(-tx.ax * w, base + i * lh - px * 0.85, w, px * 0.8); }
+    c.globalAlpha = 1;
+    return;
+  }
+  c.font = `${fs}px ${FONT}`;
+  for (let i = 0; i < lines.length; i++) {
+    const L = lines[i];
+    if (!L.s) continue;
+    const w = L.w / 100 * fs;
+    c.fillText(L.s, -tx.ax * w, base + i * lh);
+  }
+}
+
+function drawSelection(c, v, W, H, dpr, T) {
+  const D = S.D;
+  const s = v.s;
+  c.save();
+  c.setLineDash([5 / s, 4 / s]);
+  const grips = [];
+  for (const e of S.sel) {
+    const p0 = D.entP0[e];
+    if (p0 >= 0) for (let i = p0; i < D.entP1[e]; i++) {
+      const T2 = { ox: v.cx, oy: v.cy };
+      c.setTransform(dpr * s, 0, 0, -dpr * s, dpr * W / 2, dpr * H / 2);
+      const P = D.pts, st = D.ps[i], n = D.pn[i];
+      c.beginPath();
+      if (D.pk[i] === 2) { for (let j = 0; j + 1 < n; j += 2) { const a = 2 * (st + j); c.moveTo(P[a] - T2.ox, P[a + 1] - T2.oy); c.lineTo(P[a + 2] - T2.ox, P[a + 3] - T2.oy); } }
+      else {
+        c.moveTo(P[2 * st] - T2.ox, P[2 * st + 1] - T2.oy);
+        for (let j = 1; j < n; j++) c.lineTo(P[2 * (st + j)] - T2.ox, P[2 * (st + j) + 1] - T2.oy);
+        if (D.pf[i] & 1) c.closePath();
+      }
+      c.lineWidth = 2.2 / s;
+      c.strokeStyle = T.sel;
+      c.stroke();
+      if (S.sel.size <= 30 && (D.pf[i] & 2) && n <= 200) for (let j = 0; j < n; j++) grips.push(P[2 * (st + j)], P[2 * (st + j) + 1]);
+      else if (S.sel.size <= 30 && n > 1 && D.pk[i] === 0) grips.push(P[2 * st], P[2 * st + 1], P[2 * (st + n - 1)], P[2 * (st + n - 1) + 1]);
+    }
+    if (D.entT0[e] >= 0) for (let i = D.entT0[e]; i < D.entT1[e]; i++) {
+      const b = D.texts[i].bb;
+      const [x0, y0] = toScreen(b[0], b[3], v, W, H), [x1, y1] = toScreen(b[2], b[1], v, W, H);
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.setLineDash([4, 3]); c.lineWidth = 1.5; c.strokeStyle = T.sel;
+      c.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      c.setLineDash([5 / s, 4 / s]);
+      if (S.sel.size <= 30) grips.push(D.texts[i].x, D.texts[i].y);
+    }
+  }
+  c.restore();
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.fillStyle = '#0050ff'; c.strokeStyle = '#000'; c.lineWidth = 1;
+  for (let i = 0; i < grips.length && i < 4000; i += 2) {
+    const [x, y] = toScreen(grips[i], grips[i + 1], v, W, H);
+    c.fillRect(x - 3.5, y - 3.5, 7, 7); c.strokeRect(x - 3.5, y - 3.5, 7, 7);
+  }
+}
+
+// ---------------------------------------------------------------- 覆蓋層（游標、鎖點、標註）
+export function drawOverlay() {
+  const { W, H, dpr } = S;
+  const c = octx;
+  const T = theme();
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, W, H);
+  drawMarkups(c, S.view, W, H, T);
+  if (S.rubber && S.mouse) { c.save(); try { S.rubber(c, curWorld()); } catch { } c.restore(); }
+  if (S.winSel) {
+    const { x0, y0, x1, y1 } = S.winSel;
+    const crossing = x1 < x0;
+    c.fillStyle = crossing ? 'rgba(80,200,80,.18)' : 'rgba(80,120,255,.18)';
+    c.strokeStyle = crossing ? '#6c6' : '#6af';
+    c.setLineDash(crossing ? [5, 4] : []);
+    c.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
+    c.strokeRect(Math.min(x0, x1) + .5, Math.min(y0, y1) + .5, Math.abs(x1 - x0), Math.abs(y1 - y0));
+    c.setLineDash([]);
+  }
+  drawUCS(c, H, T);
+  const tip = $('#snaptip');
+  if (S.mouse && !S.touch) {
+    const { sx, sy } = S.mouse;
+    if (!S.panMode) {
+      c.strokeStyle = T.cross; c.lineWidth = 1;
+      const full = settings.crosshair >= 100;
+      const L = full ? Math.max(W, H) * 2 : Math.max(W, H) * settings.crosshair / 100;
+      const x = Math.round(sx) + 0.5, y = Math.round(sy) + 0.5;
+      const pb = 5;
+      c.beginPath();
+      c.moveTo(x - L, y); c.lineTo(x - pb, y); c.moveTo(x + pb, y); c.lineTo(x + L, y);
+      c.moveTo(x, y - L); c.lineTo(x, y - pb); c.moveTo(x, y + pb); c.lineTo(x, y + L);
+      c.stroke();
+      if (!pendingWantsPoint()) c.strokeRect(x - pb, y - pb, pb * 2, pb * 2);
+    }
+  }
+  if (S.snap && (S.mouse || S.touch)) {
+    const [x, y] = toScreen(S.snap.x, S.snap.y);
+    drawSnapMarker(c, S.snap.t, x, y, T.snap);
+    if (!S.touch && S.mouse) {
+      tip.hidden = false; tip.textContent = SNAP_NAMES[S.snap.t];
+      tip.style.left = (x + 14) + 'px'; tip.style.top = (y + 14) + 'px';
+    } else tip.hidden = true;
+  } else tip.hidden = true;
+}
+function drawUCS(c, H, T) {
+  const x = 14, y = H - 14, L = 34;
+  c.strokeStyle = T.cross; c.fillStyle = T.cross; c.lineWidth = 1.2;
+  c.beginPath(); c.moveTo(x, y); c.lineTo(x + L, y); c.moveTo(x, y); c.lineTo(x, y - L); c.stroke();
+  c.beginPath(); c.moveTo(x + L + 6, y); c.lineTo(x + L - 2, y - 3.5); c.lineTo(x + L - 2, y + 3.5); c.closePath(); c.fill();
+  c.beginPath(); c.moveTo(x, y - L - 6); c.lineTo(x - 3.5, y - L + 2); c.lineTo(x + 3.5, y - L + 2); c.closePath(); c.fill();
+  c.strokeRect(x - 0.5, y - 9.5, 9, 9);
+  c.font = '11px Arial'; c.fillText('X', x + L + 4, y - 6); c.fillText('Y', x + 6, y - L - 2);
+  c.font = 'bold 8px Arial'; c.fillText('W', x + 0.8, y - 2);
+}
+export const SNAP_NAMES = { end: '端點', mid: '中點', cen: '中心點', qua: '四分點', int: '交點', nod: '節點', ins: '插入點', nea: '最近點' };
+function drawSnapMarker(c, t, x, y, col) {
+  c.strokeStyle = col; c.lineWidth = 2; c.beginPath();
+  const r = 6;
+  if (t === 'end') c.rect(x - r, y - r, 2 * r, 2 * r);
+  else if (t === 'mid') { c.moveTo(x, y - r - 1); c.lineTo(x + r + 1, y + r); c.lineTo(x - r - 1, y + r); c.closePath(); }
+  else if (t === 'cen') c.arc(x, y, r + 1, 0, Math.PI * 2);
+  else if (t === 'qua') { c.moveTo(x, y - r - 1); c.lineTo(x + r + 1, y); c.lineTo(x, y + r + 1); c.lineTo(x - r - 1, y); c.closePath(); }
+  else if (t === 'int') { c.moveTo(x - r, y - r); c.lineTo(x + r, y + r); c.moveTo(x + r, y - r); c.lineTo(x - r, y + r); }
+  else if (t === 'nod') { c.arc(x, y, r, 0, Math.PI * 2); c.moveTo(x - r * .7, y - r * .7); c.lineTo(x + r * .7, y + r * .7); c.moveTo(x + r * .7, y - r * .7); c.lineTo(x - r * .7, y + r * .7); }
+  else if (t === 'ins') { c.rect(x - r, y - r, r * 1.2, r * 1.2); c.rect(x - r * .2, y - r * .2, r * 1.2, r * 1.2); }
+  else if (t === 'nea') { c.moveTo(x - r, y - r); c.lineTo(x + r, y - r); c.lineTo(x - r, y + r); c.lineTo(x + r, y + r); c.closePath(); }
+  c.stroke();
+}
+
+// 標註（紅線、雲形線、文字、量測）
+export function bulgeArc(c, x1, y1, x2, y2, b) {
+  // 螢幕座標（y 向下）。b 以世界座標方向為準
+  if (!b) { c.lineTo(x2, y2); return; }
+  const th = 4 * Math.atan(b);
+  const dx = x2 - x1, dy = y2 - y1, d = Math.hypot(dx, dy);
+  if (d < 1e-9) return;
+  const h = d / (2 * Math.tan(th / 2));
+  // 世界座標中心在弦左側 h；螢幕 y 反向 → 左側變右側
+  const cx = (x1 + x2) / 2 + dy / d * h, cy = (y1 + y2) / 2 - dx / d * h;
+  const r = Math.hypot(x1 - cx, y1 - cy);
+  const a0 = Math.atan2(y1 - cy, x1 - cx), a1 = Math.atan2(y2 - cy, x2 - cx);
+  c.arc(cx, cy, r, a0, a1, th < 0);
+}
+export function drawMarkups(c, v, W, H, T, scale = 1) {
+  if (!S.markups.length) return;
+  const col = T.mk;
+  c.save();
+  c.lineJoin = 'round'; c.lineCap = 'round';
+  for (const m of S.markups) {
+    const sp = m.pts.map(p => toScreen(p[0], p[1], v, W, H));
+    c.strokeStyle = col; c.fillStyle = col; c.lineWidth = 2 * scale; c.setLineDash([]);
+    if (m.type === 'line' || m.type === 'cloud') {
+      c.beginPath(); c.moveTo(sp[0][0], sp[0][1]);
+      for (let i = 1; i < sp.length; i++) bulgeArc(c, sp[i - 1][0], sp[i - 1][1], sp[i][0], sp[i][1], m.type === 'cloud' ? m.b : 0);
+      if (m.type === 'cloud') bulgeArc(c, sp[sp.length - 1][0], sp[sp.length - 1][1], sp[0][0], sp[0][1], m.b);
+      c.stroke();
+    } else if (m.type === 'text') {
+      const fs = m.h * v.s;
+      if (fs > 2) {
+        c.font = `bold ${fs}px ${FONT}`; c.textBaseline = 'alphabetic';
+        const lines = m.text.split('\n');
+        lines.forEach((l, i) => c.fillText(l, sp[0][0], sp[0][1] + i * fs * 1.3));
+      }
+    } else if (m.type === 'dist') {
+      const [a, b] = sp;
+      c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
+      for (const p of [a, b]) { c.beginPath(); c.arc(p[0], p[1], 3 * scale, 0, Math.PI * 2); c.fill(); }
+      label(c, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, m.label, col, scale);
+    } else if (m.type === 'area') {
+      c.beginPath(); sp.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath();
+      c.globalAlpha = 0.18; c.fill(); c.globalAlpha = 1; c.stroke();
+      let cx = 0, cy = 0; for (const p of sp) { cx += p[0]; cy += p[1]; } cx /= sp.length; cy /= sp.length;
+      label(c, cx, cy, m.label, col, scale);
+    } else if (m.type === 'id') {
+      const [a] = sp;
+      c.beginPath(); c.moveTo(a[0] - 6, a[1]); c.lineTo(a[0] + 6, a[1]); c.moveTo(a[0], a[1] - 6); c.lineTo(a[0], a[1] + 6); c.stroke();
+      label(c, a[0] + 8, a[1] - 12, m.label, col, scale, 'left');
+    }
+  }
+  c.restore();
+}
+function label(c, x, y, text, col, scale = 1, align = 'center') {
+  c.font = `bold ${13 * scale}px ${FONT}`;
+  const lines = String(text).split('\n');
+  const w = Math.max(...lines.map(l => c.measureText(l).width)) + 10 * scale;
+  const h = lines.length * 16 * scale + 4 * scale;
+  const x0 = align === 'center' ? x - w / 2 : x;
+  const y0 = y - h / 2;
+  c.fillStyle = 'rgba(255,255,255,.92)'; c.fillRect(x0, y0, w, h);
+  c.strokeStyle = col; c.lineWidth = 1 * scale; c.strokeRect(x0 + .5, y0 + .5, w, h);
+  c.fillStyle = '#b00000'; c.textBaseline = 'middle'; c.textAlign = 'left';
+  lines.forEach((l, i) => c.fillText(l, x0 + 5 * scale, y0 + 2 * scale + 8 * scale + i * 16 * scale));
+  c.textBaseline = 'alphabetic';
+}
+function markupKey() { return S.file ? 'mk:' + S.file.name + ':' + S.file.size : null; }
+function loadMarkups() { const k = markupKey(); return k ? store.get(k, []) : []; }
+export function saveMarkups() { const k = markupKey(); if (k) store.set(k, S.markups); }
+export function addMarkup(m) { S.markups.push(m); S.redo = []; saveMarkups(); drawOverlay(); }
+
+// ---------------------------------------------------------------- 點選與鎖點
+export function curWorld() {
+  if (!S.mouse) return null;
+  if (S.snap) return [S.snap.x, S.snap.y];
+  return toWorld(S.mouse.sx, S.mouse.sy);
+}
+function tilesNear(x, y, tol) {
+  return S.D.tiles.filter(t => x >= t.bb[0] - tol && x <= t.bb[2] + tol && y >= t.bb[1] - tol && y <= t.bb[3] + tol);
+}
+function segDist(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+  let t = l2 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  const qx = ax + t * dx, qy = ay + t * dy;
+  return [Math.hypot(px - qx, py - qy), qx, qy];
+}
+function inRings(D, i, x, y) {
+  let inside = false, off = D.ps[i];
+  const P = D.pts;
+  for (let r = 0; r < D.prn[i]; r++) {
+    const n = D.rings[D.prs[i] + r];
+    for (let a = 0, b = n - 1; a < n; b = a++) {
+      const ax = P[2 * (off + a)], ay = P[2 * (off + a) + 1], bx = P[2 * (off + b)], by = P[2 * (off + b) + 1];
+      if ((ay > y) !== (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax) inside = !inside;
+    }
+    off += n;
+  }
+  return inside;
+}
+function primDist(D, i, x, y) {
+  const P = D.pts, s = D.ps[i], n = D.pn[i], k = D.pk[i];
+  if (k === 3) return Math.hypot(P[2 * s] - x, P[2 * s + 1] - y);
+  if (k === 1) return inRings(D, i, x, y) ? 0 : Infinity;
+  let best = Infinity;
+  if (k === 2) { for (let j = 0; j + 1 < n; j += 2) { const a = 2 * (s + j); best = Math.min(best, segDist(x, y, P[a], P[a + 1], P[a + 2], P[a + 3])[0]); } return best; }
+  for (let j = 1; j < n; j++) { const a = 2 * (s + j - 1); best = Math.min(best, segDist(x, y, P[a], P[a + 1], P[a + 2], P[a + 3])[0]); }
+  if (D.pf[i] & 1 && n > 2) { const a = 2 * (s + n - 1), b = 2 * s; best = Math.min(best, segDist(x, y, P[a], P[a + 1], P[b], P[b + 1])[0]); }
+  return best;
+}
+export function pickEnt(sx, sy, ap = S.touch ? 12 : 5) {
+  const D = S.D; if (!D) return -1;
+  const [x, y] = toWorld(sx, sy);
+  const tol = ap / S.view.s;
+  let best = -1, bd = Infinity;
+  for (const t of tilesNear(x, y, tol)) {
+    for (const i of t.prims) {
+      const b = 4 * i;
+      if (x < D.pb[b] - tol || x > D.pb[b + 2] + tol || y < D.pb[b + 1] - tol || y > D.pb[b + 3] + tol) continue;
+      if (layerHidden(D.pl[i])) continue;
+      let d = primDist(D, i, x, y);
+      if (D.pk[i] === 1) d = d === 0 ? tol * 0.8 : d; // 填滿優先度較低
+      if (D.pk[i] === 2) d = d + tol * 0.3;
+      if (d <= tol && d < bd) { bd = d; best = D.pe[i]; }
+    }
+    for (const ti of t.texts) {
+      const tx = D.texts[ti]; const b = tx.bb;
+      if (layerHidden(tx.l)) continue;
+      if (x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]) { const d = tol * 0.5; if (d < bd) { bd = d; best = tx.e; } }
+    }
+  }
+  return best;
+}
+export function entsInRect(x0, y0, x1, y1, crossing) {
+  const D = S.D; const out = [];
+  const minx = Math.min(x0, x1), maxx = Math.max(x0, x1), miny = Math.min(y0, y1), maxy = Math.max(y0, y1);
+  for (let e = 0; e < D.ents.length; e++) {
+    const b = 4 * e;
+    if (!isFinite(D.entBB[b])) continue;
+    if (layerHidden(D.ents[e].l) && !entVisible(e)) continue;
+    if (!entVisible(e)) continue;
+    const inside = D.entBB[b] >= minx && D.entBB[b + 2] <= maxx && D.entBB[b + 1] >= miny && D.entBB[b + 3] <= maxy;
+    if (inside) { out.push(e); continue; }
+    if (!crossing) continue;
+    if (D.entBB[b + 2] < minx || D.entBB[b] > maxx || D.entBB[b + 3] < miny || D.entBB[b + 1] > maxy) continue;
+    if (entCrossesRect(e, minx, miny, maxx, maxy)) out.push(e);
+  }
+  return out;
+}
+function entVisible(e) {
+  const D = S.D;
+  if (D.entP0[e] >= 0) for (let i = D.entP0[e]; i < D.entP1[e]; i++) if (!layerHidden(D.pl[i])) return true;
+  if (D.entT0[e] >= 0) for (let i = D.entT0[e]; i < D.entT1[e]; i++) if (!layerHidden(D.texts[i].l)) return true;
+  return false;
+}
+function segRect(ax, ay, bx, by, x0, y0, x1, y1) {
+  if (ax >= x0 && ax <= x1 && ay >= y0 && ay <= y1) return true;
+  if (bx >= x0 && bx <= x1 && by >= y0 && by <= y1) return true;
+  const edges = [[x0, y0, x1, y0], [x1, y0, x1, y1], [x1, y1, x0, y1], [x0, y1, x0, y0]];
+  for (const [cx, cy, dx, dy] of edges) if (segInt(ax, ay, bx, by, cx, cy, dx, dy)) return true;
+  return false;
+}
+function segInt(ax, ay, bx, by, cx, cy, dx, dy) {
+  const r = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
+  if (Math.abs(r) < 1e-20) return null;
+  const t = ((cx - ax) * (dy - cy) - (cy - ay) * (dx - cx)) / r;
+  const u = ((cx - ax) * (by - ay) - (cy - ay) * (bx - ax)) / r;
+  if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+  return [ax + t * (bx - ax), ay + t * (by - ay)];
+}
+function entCrossesRect(e, x0, y0, x1, y1) {
+  const D = S.D, P = D.pts;
+  if (D.entT0[e] >= 0) return true;
+  for (let i = D.entP0[e]; i < D.entP1[e]; i++) {
+    const s = D.ps[i], n = D.pn[i];
+    if (D.pk[i] === 3) { const x = P[2 * s], y = P[2 * s + 1]; if (x >= x0 && x <= x1 && y >= y0 && y <= y1) return true; continue; }
+    const step = D.pk[i] === 2 ? 2 : 1;
+    for (let j = 0; j + 1 < n; j += step) { const a = 2 * (s + j); if (segRect(P[a], P[a + 1], P[a + 2], P[a + 3], x0, y0, x1, y1)) return true; }
+    if (D.pk[i] === 1 && (inRings(D, i, x0, y0) || inRings(D, i, x1, y1))) return true;
+  }
+  return false;
+}
+
+export function findSnap(sx, sy) {
+  const D = S.D;
+  if (!D || !settings.osnap) return null;
+  const ap = S.touch ? 22 : 10;
+  const [x, y] = toWorld(sx, sy);
+  const tol = ap / S.view.s;
+  const M = settings.osnapModes;
+  let best = null, bd = Infinity;
+  const consider = (t, px, py, bias = 0) => {
+    const d = Math.hypot(px - x, py - y);
+    if (d <= tol && d + bias * tol < bd) { bd = d + bias * tol; best = { t, x: px, y: py }; }
+  };
+  const segs = [];
+  const P = D.pts;
+  for (const tile of tilesNear(x, y, tol)) {
+    for (const i of tile.prims) {
+      const b = 4 * i;
+      if (x < D.pb[b] - tol || x > D.pb[b + 2] + tol || y < D.pb[b + 1] - tol || y > D.pb[b + 3] + tol) continue;
+      if (layerHidden(D.pl[i])) continue;
+      const s = D.ps[i], n = D.pn[i], k = D.pk[i], f = D.pf[i];
+      if (k === 3) { if (M.nod) consider('nod', P[2 * s], P[2 * s + 1]); continue; }
+      if (k === 1) continue;
+      const real = !!(f & 2);
+      const hasC = !isNaN(D.pcx[i]);
+      if (k === 2) {
+        for (let j = 0; j + 1 < n; j += 2) { const a = 2 * (s + j); collectSeg(segs, P[a], P[a + 1], P[a + 2], P[a + 3], x, y, tol); }
+        continue;
+      }
+      for (let j = 1; j < n; j++) { const a = 2 * (s + j - 1); collectSeg(segs, P[a], P[a + 1], P[a + 2], P[a + 3], x, y, tol); }
+      if ((f & 1) && n > 2) { const a = 2 * (s + n - 1), b2 = 2 * s; collectSeg(segs, P[a], P[a + 1], P[b2], P[b2 + 1], x, y, tol); }
+      if (M.end) {
+        if (real) for (let j = 0; j < n; j++) consider('end', P[2 * (s + j)], P[2 * (s + j) + 1]);
+        else if (!(f & 1)) { consider('end', P[2 * s], P[2 * s + 1]); consider('end', P[2 * (s + n - 1)], P[2 * (s + n - 1) + 1]); }
+      }
+      if (M.mid) {
+        if (real) {
+          for (let j = 1; j < n; j++) { const a = 2 * (s + j - 1); consider('mid', (P[a] + P[a + 2]) / 2, (P[a + 1] + P[a + 3]) / 2, 0.05); }
+          if ((f & 1) && n > 2) { const a = 2 * (s + n - 1), b2 = 2 * s; consider('mid', (P[a] + P[b2]) / 2, (P[a + 1] + P[b2 + 1]) / 2, 0.05); }
+        } else if (hasC && !(f & 1)) { const m = s + Math.floor(n / 2); consider('mid', P[2 * m], P[2 * m + 1], 0.05); }
+      }
+      if (hasC && (M.cen || M.qua)) {
+        const cx = D.pcx[i], cy = D.pcy[i];
+        if (M.cen) consider('cen', cx, cy, 0.1);
+        if (M.qua && (f & 1)) {
+          const r = Math.hypot(P[2 * s] - cx, P[2 * s + 1] - cy);
+          consider('qua', cx + r, cy); consider('qua', cx - r, cy); consider('qua', cx, cy + r); consider('qua', cx, cy - r);
+        }
+      }
+    }
+    if (M.ins) for (const ti of tile.texts) { const t = D.texts[ti]; if (!layerHidden(t.l)) consider('ins', t.x, t.y, 0.1); }
+  }
+  if (M.int && segs.length > 1 && segs.length < 600) {
+    for (let a = 0; a < segs.length; a += 4) for (let b = a + 4; b < segs.length; b += 4) {
+      const p = segInt(segs[a], segs[a + 1], segs[a + 2], segs[a + 3], segs[b], segs[b + 1], segs[b + 2], segs[b + 3]);
+      if (p) consider('int', p[0], p[1], -0.05);
+    }
+  }
+  if (!best && M.nea && segs.length) {
+    let nd = Infinity, np = null;
+    for (let a = 0; a < segs.length; a += 4) { const [d, qx, qy] = segDist(x, y, segs[a], segs[a + 1], segs[a + 2], segs[a + 3]); if (d < nd) { nd = d; np = [qx, qy]; } }
+    if (np && nd <= tol) best = { t: 'nea', x: np[0], y: np[1] };
+  }
+  return best;
+}
+function collectSeg(segs, ax, ay, bx, by, x, y, tol) {
+  if (segs.length > 2400) return;
+  if (Math.max(ax, bx) < x - tol || Math.min(ax, bx) > x + tol || Math.max(ay, by) < y - tol || Math.min(ay, by) > y + tol) return;
+  if (segDist(x, y, ax, ay, bx, by)[0] > tol) return;
+  segs.push(ax, ay, bx, by);
+}
+
+// ---------------------------------------------------------------- 選取狀態 → 介面
+export function updateSelectionUI() {
+  requestRender();
+  const D = S.D;
+  const pc = $('#pcColor'), plt = $('#pcLt'), plw = $('#pcLw');
+  let e = S.sel.size === 1 ? [...S.sel][0] : -1;
+  if (D && e >= 0) {
+    const E = D.ents[e];
+    const L = D.layers[E.l];
+    const sw = cssColor(E.rgb, THEMES.dark);
+    pc.innerHTML = `<i class="sw" style="background:${sw}"></i>${esc(E.c === 'ByLayer' ? 'ByLayer' : E.c)}`;
+    plt.innerHTML = `<i class="ltline"></i>${esc(E.lt)}`;
+    plw.innerHTML = `<i class="ltline"></i>${E.lw === -1 ? 'ByLayer' : E.lw === -2 ? 'ByBlock' : E.lw === -3 ? '預設' : (E.lw / 100).toFixed(2) + ' mm'}`;
+    $('#layerComboVal').innerHTML = layerRowHTML(E.l, L, true);
+  } else {
+    pc.innerHTML = `<i class="sw" style="background:#fff"></i>ByLayer`;
+    plt.innerHTML = `<i class="ltline"></i>ByLayer`;
+    plw.innerHTML = `<i class="ltline"></i>ByLayer`;
+    if (D) {
+      const on = D.layers.filter(l => !l.off && !l.frozen).length;
+      $('#layerComboVal').innerHTML = S.sel.size > 1 ? `<span>已選取 ${S.sel.size} 個物件</span>` : `<span>圖層 ${D.layers.length} 個（開啟 ${on}）</span>`;
+    }
+  }
+  if (!$('#palette').hidden) renderPalette();
+}
+export function layerRowHTML(i, L, compact) {
+  const col = cssColor(L.rgb, THEMES.dark);
+  const hidden = L.off || L.frozen;
+  return `<button class="ibtn" data-lt="off" data-li="${i}" title="開/關"><svg><use href="#i-bulb-${L.off ? 'off' : 'on'}"/></svg></button>` +
+    `<button class="ibtn" data-lt="frz" data-li="${i}" title="凍結/解凍"><svg><use href="#i-${L.frozen ? 'snow' : 'sun'}"/></svg></button>` +
+    `<span class="ibtn"><svg><use href="#i-${L.locked ? 'lock' : 'lock-open'}"/></svg></span>` +
+    `<i class="sw" style="background:${col}"></i><span class="lname"${compact ? '' : ''}>${esc(L.name)}</span>` + (hidden && compact ? '' : '');
+}
+export function refreshLayerUI() {
+  const D = S.D;
+  if (!D) return;
+  const drop = $('#layerDrop');
+  const order = D.layers.map((L, i) => i).sort((a, b) => D.layers[a].name.localeCompare(D.layers[b].name, 'zh-Hant'));
+  drop.innerHTML = order.map(i => { const L = D.layers[i]; return `<div class="lrow${L.off || L.frozen ? ' dim' : ''}" data-li="${i}">${layerRowHTML(i, L)}</div>`; }).join('');
+  updateSelectionUI();
+  document.dispatchEvent(new CustomEvent('layerschanged'));
+}
+export function setLayer(i, prop, val) {
+  const L = S.D.layers[i];
+  L[prop] = val === undefined ? !L[prop] : val;
+  refreshLayerUI();
+  requestRender();
+}
+
+// ---------------------------------------------------------------- 特性選項板
+const TYPE_NAMES = { LINE: '線', LWPOLYLINE: '聚合線', POLYLINE2D: '2D 聚合線', POLYLINE3D: '3D 聚合線', CIRCLE: '圓', ARC: '弧', ELLIPSE: '橢圓', SPLINE: '雲形線', TEXT: '文字', MTEXT: '多行文字', INSERT: '圖塊參考', DIMENSION: '標註', HATCH: '填充線', POINT: '點', SOLID: '2D 實體', '3DFACE': '3D 面', LEADER: '導線', MULTILEADER: '多重引線', MLINE: '複線', XLINE: '建構線', RAY: '射線', ATTDEF: '屬性定義', ACAD_TABLE: '表格', IMAGE: '影像', TRACE: '寬線', ATTRIB: '屬性' };
+export const typeName = (t) => TYPE_NAMES[t] || t;
+export function entRows(E) {
+  const D = S.D;
+  const L = D.layers[E.l];
+  const g = [['顏色', E.c], ['圖層', L ? L.name : ''], ['線型', E.lt], ['線寬', E.lw === -1 ? 'ByLayer' : E.lw === -2 ? 'ByBlock' : E.lw === -3 ? '預設' : (E.lw / 100).toFixed(2) + ' mm'], ['處理碼', E.h]];
+  const p = E.p || {};
+  const geo = [];
+  const pt = (a) => a ? `${fmt(a[0])}, ${fmt(a[1])}` : '-';
+  const num = (v) => fmt(v);
+  if (p.start) geo.push(['起點', pt(p.start)]);
+  if (p.end) geo.push(['終點', pt(p.end)]);
+  if (p.dx != null) geo.push(['X 差值', num(p.dx)], ['Y 差值', num(p.dy)]);
+  if (p.ang != null) geo.push(['角度', fmt(p.ang, 2) + '°']);
+  if (p.center) geo.push(['中心點', pt(p.center)]);
+  if (p.r != null) geo.push(['半徑', num(p.r)], ['直徑', num(p.r * 2)]);
+  if (p.a0 != null) geo.push(['起點角度', fmt(p.a0, 2) + '°'], ['終點角度', fmt(p.a1, 2) + '°'], ['總角度', fmt(p.sweep, 2) + '°']);
+  if (p.major != null) geo.push(['長軸半徑', num(p.major)], ['短軸半徑', num(p.minor)]);
+  if (p.nv != null) geo.push(['頂點數', p.nv], ['封閉', p.closed ? '是' : '否']);
+  if (p.width) geo.push(['全域寬度', num(p.width)]);
+  if (p.ncp != null) geo.push(['控制點數', p.ncp], ['擬合點數', p.nfp], ['階數', p.deg]);
+  if (p.pos) geo.push(['位置', pt(p.pos)]);
+  if (p.len != null) geo.push([E.t === 'CIRCLE' ? '周長' : E.t === 'ARC' ? '弧長' : '長度', lenText(p.len)]);
+  if (p.area != null && (p.closed || E.t === 'CIRCLE' || E.t === 'HATCH' || p.closed === undefined)) geo.push(['面積', areaText(p.area)]);
+  const other = [];
+  if (p.text != null) other.push(['內容', p.text]);
+  if (p.h != null) other.push(['字高', num(p.h)]);
+  if (p.rot != null) other.push(['旋轉', fmt(p.rot, 2) + '°']);
+  if (p.style) other.push(['樣式', p.style]);
+  if (p.name) other.push(['圖塊名稱', p.name]);
+  if (p.sx != null) other.push(['比例 X', fmt(p.sx)], ['比例 Y', fmt(p.sy)]);
+  if (p.meas != null) other.push(['測量值', lenText(p.meas)]);
+  if (p.pattern) other.push(['樣式名稱', p.pattern], ['比例', fmt(p.scale)], ['角度', fmt(p.angle, 2) + '°']);
+  if (p.tag) other.push(['標籤', p.tag], ['提示', p.prompt || '']);
+  if (p.attrs) for (const [k, v] of p.attrs) other.push(['屬性 ' + k, v]);
+  return { g, geo, other };
+}
+export function renderPalette() {
+  const D = S.D;
+  const body = $('#palBody'), selEl = $('#palSel');
+  if (!D) { selEl.textContent = '未開啟圖檔'; body.innerHTML = ''; return; }
+  const sel = [...S.sel];
+  const tab = (title, rows) => rows.length ? `<div class="pgrp">${esc(title)}</div><table class="ptab">${rows.map(r => `<tr><td>${esc(r[0])}</td><td class="num">${esc(r[1])}</td></tr>`).join('')}</table>` : '';
+  if (!sel.length) {
+    selEl.textContent = '未選取物件';
+    const ext = D.ext;
+    body.innerHTML = tab('圖檔', [['檔名', D.info.name], ['物件數', D.ents.length.toLocaleString()], ['圖層數', D.layers.length], ['圖面單位', unitLabel(S.units)], ['中文編碼', D.info.encoding]]) +
+      tab('實際範圍', [['左下', `${fmt(wx(ext[0]))}, ${fmt(wy(ext[1]))}`], ['右上', `${fmt(wx(ext[2]))}, ${fmt(wy(ext[3]))}`], ['寬', lenText(ext[2] - ext[0])], ['高', lenText(ext[3] - ext[1])]]);
+    return;
+  }
+  if (sel.length === 1) {
+    const E = D.ents[sel[0]];
+    selEl.textContent = `${typeName(E.t)} (1)`;
+    const r = entRows(E);
+    body.innerHTML = tab('一般', r.g) + tab('幾何圖形', r.geo) + tab('其他', r.other);
+    return;
+  }
+  const by = new Map();
+  let len = 0, area = 0;
+  for (const e of sel) { const E = D.ents[e]; by.set(E.t, (by.get(E.t) || 0) + 1); if (E.p?.len) len += E.p.len; if (E.p?.area && (E.p.closed || E.t === 'CIRCLE' || E.t === 'HATCH')) area += E.p.area; }
+  const layersSet = new Set(sel.map(e => D.ents[e].l));
+  selEl.textContent = `全部 (${sel.length})`;
+  body.innerHTML = tab('選取內容', [...by.entries()].map(([t, n]) => [typeName(t), n])) +
+    tab('一般', [['圖層', layersSet.size === 1 ? D.layers[[...layersSet][0]].name : `*多種*（${layersSet.size} 個）`]]) +
+    tab('合計', [['長度合計', lenText(len)], ['封閉面積合計', areaText(area)]]);
+}
+
+// ---------------------------------------------------------------- 尺寸
+function resize() {
+  const r = viewEl.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  S.W = Math.max(1, Math.round(r.width - 4)); S.H = Math.max(1, Math.round(r.height - 4));
+  S.dpr = dpr;
+  for (const c of [cv, ov]) { c.width = Math.round(S.W * dpr); c.height = Math.round(S.H * dpr); }
+  snapView = null;
+  requestRender();
+}
+new ResizeObserver(resize).observe(viewEl);
+
+// ---------------------------------------------------------------- 互動
+let pendingWantsPoint = () => false;
+export function setPendingProbe(fn) { pendingWantsPoint = fn; }
+
+export const app = { $, $$, ctx, cv, ov, viewEl, cmdin, store, octx };
+initCommands(app);
+
+// Service worker（離線使用）
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(() => { });
+}
+msg('CAD 看圖 已就緒。按 Ctrl+O 或工具列的資料夾圖示開啟 DWG / DXF。輸入指令後按 Enter 或空白鍵，F1 看說明。');
+setPrompt('指令:');
