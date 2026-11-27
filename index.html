@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>CAD 看圖 - DWG / DXF 檢視器</title>
 <meta name="description" content="免安裝的 DWG / DXF 看圖工具，AutoCAD 經典介面，圖檔只在裝置上處理不上傳。">
-<meta name="theme-color" content="#0a246a">
+<meta name="theme-color" content="#1f252e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="CAD 看圖">
@@ -52,209 +52,261 @@
     <symbol id="i-lock" viewBox="0 0 16 16"><path d="M5 7V4.6a3 3 0 0 1 6 0V7" fill="none" stroke="#777" stroke-width="1.4"/><rect x="3" y="7" width="10" height="7.5" rx="1" fill="#f2c94c" stroke="#8a6d0b"/></symbol>
     <symbol id="i-close" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8"/></symbol>
     <symbol id="i-opts" viewBox="0 0 16 16"><path d="M8 5.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zM6.9 1h2.2l.4 1.8 1.4.6 1.6-1 1.6 1.6-1 1.6.6 1.4 1.8.4v2.2l-1.8.4-.6 1.4 1 1.6-1.6 1.6-1.6-1-1.4.6-.4 1.8H6.9l-.4-1.8-1.4-.6-1.6 1-1.6-1.6 1-1.6-.6-1.4L.5 9.1V6.9l1.8-.4.6-1.4-1-1.6 1.6-1.6 1.6 1 1.4-.6z" fill="#9aa" stroke="#455" stroke-width=".7"/></symbol>
+    <symbol id="i-logo" viewBox="0 0 32 32"><path d="M3 29 14.5 3h3L29 29h-5.2l-2.7-6.4H10.9L8.2 29z" fill="#e8343a"/><path d="M12.7 18.4h6.6L16 10.6z" fill="#1f252e"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 16 16"><path d="M11 4.5H5.5a3.5 3.5 0 0 0 0 7H10" fill="none" stroke="#06a" stroke-width="1.8"/><path d="M9.8 1.4l3.6 3.2-3.6 3.2z" fill="#06a"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="6.5" cy="6.5" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 10l4.5 4.5" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-home" viewBox="0 0 16 16"><path d="M2 8 8 2.5 14 8M4 7v6.5h3V10h2v3.5h3V7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 16 16"><path d="M1.5 5h13M1.5 11h13M5 1.5v13M11 1.5v13" stroke="currentColor" stroke-width="1.2"/><rect x="1.5" y="1.5" width="13" height="13" fill="none" stroke="currentColor"/></symbol>
+    <symbol id="i-ortho" viewBox="0 0 16 16"><path d="M3 2v11h11" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 13 12 4" stroke="currentColor" stroke-width=".9" stroke-dasharray="1.5 1.2"/></symbol>
+    <symbol id="i-osnap" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 0v4M8 12v4M0 8h4M12 8h4" stroke="currentColor" stroke-width="1.2"/></symbol>
+    <symbol id="i-lwt" viewBox="0 0 16 16"><path d="M2 3.5h12" stroke="currentColor" stroke-width="1"/><path d="M2 7.5h12" stroke="currentColor" stroke-width="2"/><path d="M2 12.5h12" stroke="currentColor" stroke-width="3.4"/></symbol>
+    <symbol id="i-dyn" viewBox="0 0 16 16"><path d="M3 3l4.2 10 1.5-4.3L13 7.2z" fill="currentColor"/><rect x="9" y="10.5" width="6.5" height="4.5" fill="none" stroke="currentColor"/></symbol>
+    <symbol id="i-model" viewBox="0 0 16 16"><rect x="1.5" y="3" width="13" height="10" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4 10.5 7 6l2.2 3 1.6-2 2 3.5" fill="none" stroke="currentColor"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 16 16"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-prompt" viewBox="0 0 16 16"><path d="M2 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 12.5h6" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-theme" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="#212830" stroke="#9fb3c8"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="#fff"/></symbol>
+    <symbol id="i-new" viewBox="0 0 16 16"><path d="M3 1.5h7l3 3v10H3z" fill="#fff" stroke="#556"/><path d="M10 1.5v3h3" fill="none" stroke="#556"/></symbol>
   </defs>
 </svg>
-
 <div id="app">
-  <div id="titlebar">
-    <svg class="ic"><use href="#i-app"/></svg>
-    <span id="ttl">CAD 看圖 - [Drawing1.dwg]</span>
-    <span class="ttl-note">圖檔只在你的裝置上處理，不會上傳</span>
-  </div>
+  <header id="appbar">
+    <div class="menu appmenu">
+      <button class="mlabel appbtn" title="應用程式功能表"><svg><use href="#i-logo"/></svg></button>
+      <div class="drop app-drop">
+        <button data-cmd="OPEN"><svg><use href="#i-open"/></svg>開啟<kbd>Ctrl+O</kbd></button>
+        <button data-cmd="PLOT"><svg><use href="#i-print"/></svg>列印 / 存成 PDF<kbd>Ctrl+P</kbd></button>
+        <button data-cmd="PNGOUT"><svg><use href="#i-png"/></svg>匯出圖片 PNG</button>
+        <button data-cmd="DXFOUT"><svg><use href="#i-dxf"/></svg>轉存 DXF</button>
+        <button data-cmd="MKDXF"><svg><use href="#i-redline"/></svg>匯出標註 DXF</button>
+        <hr>
+        <button data-cmd="ABOUTFILE"><svg><use href="#i-info"/></svg>圖檔資訊</button>
+        <button data-cmd="OPTIONS"><svg><use href="#i-opts"/></svg>選項</button>
+        <button data-cmd="HELP"><svg><use href="#i-help"/></svg>使用說明<kbd>F1</kbd></button>
+      </div>
+    </div>
+    <div class="qat">
+      <button class="qb" data-cmd="OPEN" title="開啟 (Ctrl+O)"><svg><use href="#i-open"/></svg></button>
+      <button class="qb" data-cmd="PLOT" title="列印 (Ctrl+P)"><svg><use href="#i-print"/></svg></button>
+      <button class="qb" data-cmd="U" title="復原標註 (Ctrl+Z)"><svg><use href="#i-undo"/></svg></button>
+      <button class="qb" data-cmd="REDO" title="重做 (Ctrl+Y)"><svg><use href="#i-redo"/></svg></button>
+    </div>
+    <div id="ttl" class="ttl">CAD 看圖 2026</div>
+    <label class="search" title="尋找圖面上的文字">
+      <svg><use href="#i-search"/></svg><input id="topSearch" type="search" placeholder="尋找圖面文字，例如 樁號" enterkeyhint="search">
+    </label>
+  </header>
 
-  <nav id="menubar">
-    <div class="menu" data-menu="file"><span class="mlabel">檔案(<u>F</u>)</span>
-      <div class="drop">
-        <button data-cmd="OPEN">開啟舊檔(O)…<kbd>Ctrl+O</kbd></button>
-        <hr>
-        <button data-cmd="PLOT">列印 / 存成 PDF…<kbd>Ctrl+P</kbd></button>
-        <button data-cmd="PNGOUT">匯出圖片 PNG…</button>
-        <button data-cmd="DXFOUT">轉存完整 DXF（DWG 轉 DXF）</button>
-        <button data-cmd="MKDXF">匯出標註 DXF…</button>
-        <hr>
-        <button data-cmd="ABOUTFILE">圖檔資訊</button>
-      </div>
-    </div>
-    <div class="menu" data-menu="edit"><span class="mlabel">編輯(<u>E</u>)</span>
-      <div class="drop">
-        <button data-cmd="U">復原標註(U)<kbd>Ctrl+Z</kbd></button>
-        <button data-cmd="SELECTALL">全選<kbd>Ctrl+A</kbd></button>
-        <button data-cmd="DESELECT">取消選取<kbd>Esc</kbd></button>
-        <hr>
-        <button data-cmd="MKCLEAR">清除全部標註</button>
-      </div>
-    </div>
-    <div class="menu" data-menu="view"><span class="mlabel">檢視(<u>V</u>)</span>
-      <div class="drop">
-        <button data-cmd="REGEN">重生(R)</button>
-        <hr>
-        <button data-cmd="PAN">即時平移(P)</button>
-        <button data-cmd="ZOOM W">縮放視窗(W)</button>
-        <button data-cmd="ZOOM P">縮放前一個(P)</button>
-        <button data-cmd="ZOOM E">縮放實際範圍(E)<kbd>雙按中鍵</kbd></button>
-        <hr>
-        <button data-cmd="THEME dark">背景：黑底（AutoCAD）</button>
-        <button data-cmd="THEME gray">背景：深灰</button>
-        <button data-cmd="THEME light">背景：白底</button>
-        <button data-cmd="THEME blue">背景：工程藍晒</button>
-      </div>
-    </div>
-    <div class="menu" data-menu="tools"><span class="mlabel">工具(<u>T</u>)</span>
-      <div class="drop">
-        <button data-cmd="DIST">查詢距離(DI)</button>
-        <button data-cmd="AREA">查詢面積(AA)</button>
-        <button data-cmd="ID">點位座標(ID)</button>
-        <button data-cmd="LIST">列示物件(LI)</button>
-        <button data-cmd="TLEN">長度 / 面積統計(TLEN)</button>
-        <button data-cmd="BCOUNT">圖塊數量統計(BCOUNT)</button>
-        <button data-cmd="FIND">尋找文字(FIND)</button>
-        <hr>
-        <button data-cmd="LAYER">圖層性質管理員(LA)</button>
-        <button data-cmd="LAYOFF">關閉物件的圖層(LAYOFF)</button>
-        <button data-cmd="LAYISO">隔離物件的圖層(LAYISO)</button>
-        <button data-cmd="LAYUNISO">取消隔離(LAYUNISO)</button>
-        <button data-cmd="LAYON">開啟全部圖層(LAYON)</button>
-        <hr>
-        <button data-cmd="PROPERTIES">特性(PR)<kbd>Ctrl+1</kbd></button>
-        <button data-cmd="UNITS">圖面單位(UN)</button>
-        <button data-cmd="OPTIONS">選項(OP)…</button>
-      </div>
-    </div>
-    <div class="menu" data-menu="markup"><span class="mlabel">標註(<u>M</u>)</span>
-      <div class="drop">
-        <button data-cmd="RL">紅線(RL)</button>
-        <button data-cmd="REVCLOUD">修訂雲形(RC)</button>
-        <button data-cmd="MKT">文字註記(MKT)</button>
-        <hr>
-        <button data-cmd="U">復原標註(U)</button>
-        <button data-cmd="MKCLEAR">清除全部標註</button>
-        <button data-cmd="MKDXF">匯出標註 DXF…</button>
-      </div>
-    </div>
-    <div class="menu" data-menu="help"><span class="mlabel">說明(<u>H</u>)</span>
-      <div class="drop">
-        <button data-cmd="HELP">使用說明<kbd>F1</kbd></button>
-        <button data-cmd="ABOUT">關於</button>
-      </div>
-    </div>
+  <nav id="ribtabs" role="tablist">
+    <button class="rtab on" data-rt="home">常用</button>
+    <button class="rtab" data-rt="annot">註解</button>
+    <button class="rtab" data-rt="view">檢視</button>
+    <button class="rtab" data-rt="output">輸出</button>
+    <button class="rtab" data-rt="help">說明</button>
+    <span class="rfill"></span>
+    <button id="ribMin" class="rmin" title="最小化功能區"><svg><use href="#i-chev"/></svg></button>
   </nav>
 
-  <div id="toolbars">
-    <div class="tbar" id="tb-std">
-      <i class="grip"></i>
-      <button class="tb" data-cmd="OPEN" title="開啟 (Ctrl+O)"><svg><use href="#i-open"/></svg></button>
-      <button class="tb" data-cmd="PLOT" title="列印 / PDF (Ctrl+P)"><svg><use href="#i-print"/></svg></button>
-      <button class="tb" data-cmd="PNGOUT" title="匯出圖片"><svg><use href="#i-png"/></svg></button>
-      <button class="tb" data-cmd="DXFOUT" title="轉存 DXF"><svg><use href="#i-dxf"/></svg></button>
-      <i class="sep"></i>
-      <button class="tb" data-cmd="PAN" title="即時平移 (P)"><svg><use href="#i-pan"/></svg></button>
-      <button class="tb" data-cmd="ZOOM RT" title="即時縮放（滾輪）"><svg><use href="#i-zoomrt"/></svg></button>
-      <button class="tb" data-cmd="ZOOM W" title="縮放視窗 (Z W)"><svg><use href="#i-zoomw"/></svg></button>
-      <button class="tb" data-cmd="ZOOM P" title="縮放前一個 (Z P)"><svg><use href="#i-zoomp"/></svg></button>
-      <button class="tb" data-cmd="ZOOM E" title="縮放實際範圍 (Z E)"><svg><use href="#i-zoome"/></svg></button>
-      <i class="sep"></i>
-      <button class="tb" data-cmd="DIST" title="距離 (DI)"><svg><use href="#i-dist"/></svg></button>
-      <button class="tb" data-cmd="AREA" title="面積 (AA)"><svg><use href="#i-area"/></svg></button>
-      <button class="tb" data-cmd="ID" title="點位座標 (ID)"><svg><use href="#i-id"/></svg></button>
-      <button class="tb" data-cmd="LIST" title="列示 (LI)"><svg><use href="#i-list"/></svg></button>
-      <button class="tb" data-cmd="TLEN" title="長度 / 面積統計 (TLEN)"><svg><use href="#i-tlen"/></svg></button>
-      <i class="sep"></i>
-      <button class="tb" data-cmd="PROPERTIES" title="特性 (Ctrl+1)"><svg><use href="#i-props"/></svg></button>
-      <button class="tb" data-cmd="FIND" title="尋找文字 (FIND)"><svg><use href="#i-find"/></svg></button>
-      <button class="tb" data-cmd="BCOUNT" title="圖塊數量統計 (BCOUNT)"><svg><use href="#i-block"/></svg></button>
-      <button class="tb" data-cmd="OPTIONS" title="選項 (OP)"><svg><use href="#i-opts"/></svg></button>
-      <button class="tb" data-cmd="HELP" title="說明 (F1)"><svg><use href="#i-help"/></svg></button>
+  <div id="ribbon">
+    <div class="rpanels on" data-rp="home">
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="OPEN"><svg><use href="#i-open"/></svg><span>開啟</span></button>
+        <div class="rcol">
+          <button class="rb sm" data-cmd="PLOT"><svg><use href="#i-print"/></svg><span>列印</span></button>
+          <button class="rb sm" data-cmd="PNGOUT"><svg><use href="#i-png"/></svg><span>匯出圖片</span></button>
+          <button class="rb sm" data-cmd="DXFOUT"><svg><use href="#i-dxf"/></svg><span>轉存 DXF</span></button>
+        </div></div><div class="rtitle">檔案</div></section>
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="ZOOM E"><svg><use href="#i-zoome"/></svg><span>實際範圍</span></button>
+        <div class="rcol">
+          <button class="rb sm" data-cmd="PAN"><svg><use href="#i-pan"/></svg><span>平移</span></button>
+          <button class="rb sm" data-cmd="ZOOM W"><svg><use href="#i-zoomw"/></svg><span>縮放視窗</span></button>
+          <button class="rb sm" data-cmd="ZOOM P"><svg><use href="#i-zoomp"/></svg><span>前一個</span></button>
+        </div></div><div class="rtitle">導覽</div></section>
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="DIST"><svg><use href="#i-dist"/></svg><span>距離</span></button>
+        <button class="rb lg" data-cmd="AREA"><svg><use href="#i-area"/></svg><span>面積</span></button>
+        <div class="rcol">
+          <button class="rb sm" data-cmd="ID"><svg><use href="#i-id"/></svg><span>點座標</span></button>
+          <button class="rb sm" data-cmd="LIST"><svg><use href="#i-list"/></svg><span>列示</span></button>
+          <button class="rb sm" data-cmd="TLEN"><svg><use href="#i-tlen"/></svg><span>長度統計</span></button>
+        </div></div><div class="rtitle">量測</div></section>
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="LAYER"><svg><use href="#i-layers"/></svg><span>圖層性質</span></button>
+        <div class="rcol wide">
+          <div class="combo" id="layerCombo" tabindex="0">
+            <span class="cval" id="layerComboVal"><span class="muted">（尚未開啟圖檔）</span></span><span class="carrow">▾</span>
+            <div class="cdrop" id="layerDrop"></div>
+          </div>
+          <div class="rrow">
+            <button class="rb ic" data-cmd="LAYOFF" title="關閉物件的圖層 (LAYOFF)"><svg><use href="#i-bulb-off"/></svg></button>
+            <button class="rb ic" data-cmd="LAYISO" title="隔離 (LAYISO)"><svg><use href="#i-bulb-on"/></svg></button>
+            <button class="rb ic" data-cmd="LAYUNISO" title="取消隔離 (LAYUNISO)"><svg><use href="#i-undo"/></svg></button>
+            <button class="rb ic" data-cmd="LAYON" title="開啟全部圖層 (LAYON)"><svg><use href="#i-layers"/></svg></button>
+          </div>
+        </div></div><div class="rtitle">圖層</div></section>
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="PROPERTIES"><svg><use href="#i-props"/></svg><span>特性</span></button>
+        <div class="rcol wide">
+          <div class="combo ro" title="顏色"><span class="cval" id="pcColor"><i class="sw"></i>ByLayer</span><span class="carrow">▾</span></div>
+          <div class="combo ro" title="線型"><span class="cval" id="pcLt"><i class="ltline"></i>ByLayer</span><span class="carrow">▾</span></div>
+          <div class="combo ro" title="線寬"><span class="cval" id="pcLw"><i class="ltline"></i>ByLayer</span><span class="carrow">▾</span></div>
+        </div></div><div class="rtitle">特性</div></section>
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="BCOUNT"><svg><use href="#i-block"/></svg><span>圖塊統計</span></button>
+        <button class="rb lg" data-cmd="FIND"><svg><use href="#i-find"/></svg><span>尋找文字</span></button>
+      </div><div class="rtitle">公用程式</div></section>
     </div>
-    <div class="tbar" id="tb-layers">
-      <i class="grip"></i>
-      <button class="tb" data-cmd="LAYER" title="圖層性質管理員 (LA)"><svg><use href="#i-layers"/></svg></button>
-      <div class="combo" id="layerCombo" tabindex="0">
-        <span class="cval" id="layerComboVal"><span class="muted">（尚未開啟圖檔）</span></span><span class="carrow">▼</span>
-        <div class="cdrop" id="layerDrop"></div>
-      </div>
-      <button class="tb" data-cmd="LAYUNISO" title="前一個圖層狀態 (LAYUNISO)"><svg><use href="#i-undo"/></svg></button>
+
+    <div class="rpanels" data-rp="annot">
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="RL"><svg><use href="#i-redline"/></svg><span>紅線</span></button>
+        <button class="rb lg" data-cmd="REVCLOUD"><svg><use href="#i-cloud"/></svg><span>修訂雲形</span></button>
+        <button class="rb lg" data-cmd="MKT"><svg><use href="#i-mktext"/></svg><span>文字註記</span></button>
+        <div class="rcol">
+          <button class="rb sm" data-cmd="U"><svg><use href="#i-undo"/></svg><span>復原</span></button>
+          <button class="rb sm" data-cmd="REDO"><svg><use href="#i-redo"/></svg><span>重做</span></button>
+          <button class="rb sm" data-cmd="MKCLEAR"><svg><use href="#i-erase"/></svg><span>全部清除</span></button>
+        </div></div><div class="rtitle">標註</div></section>
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="DIST M"><svg><use href="#i-dist"/></svg><span>多點距離</span></button>
+        <button class="rb lg" data-cmd="AREA"><svg><use href="#i-area"/></svg><span>面積</span></button>
+        <button class="rb lg" data-cmd="ID"><svg><use href="#i-id"/></svg><span>座標</span></button>
+      </div><div class="rtitle">量測標註</div></section>
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="MKDXF"><svg><use href="#i-dxf"/></svg><span>標註 DXF</span></button>
+        <button class="rb lg" data-cmd="FIND"><svg><use href="#i-find"/></svg><span>尋找文字</span></button>
+      </div><div class="rtitle">匯出 / 文字</div></section>
     </div>
-    <div class="tbar" id="tb-props">
-      <i class="grip"></i>
-      <div class="combo ro" title="顏色控制"><span class="cval" id="pcColor"><i class="sw" style="background:#fff"></i>ByLayer</span><span class="carrow">▼</span></div>
-      <div class="combo ro" title="線型控制"><span class="cval" id="pcLt"><i class="ltline"></i>ByLayer</span><span class="carrow">▼</span></div>
-      <div class="combo ro narrow" title="線寬控制"><span class="cval" id="pcLw"><i class="ltline"></i>ByLayer</span><span class="carrow">▼</span></div>
+
+    <div class="rpanels" data-rp="view">
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="ZOOM E"><svg><use href="#i-zoome"/></svg><span>實際範圍</span></button>
+        <button class="rb lg" data-cmd="ZOOM W"><svg><use href="#i-zoomw"/></svg><span>視窗</span></button>
+        <div class="rcol">
+          <button class="rb sm" data-cmd="PAN"><svg><use href="#i-pan"/></svg><span>平移</span></button>
+          <button class="rb sm" data-cmd="ZOOM P"><svg><use href="#i-zoomp"/></svg><span>前一個</span></button>
+          <button class="rb sm" data-cmd="REGEN"><svg><use href="#i-zoomrt"/></svg><span>重生</span></button>
+        </div></div><div class="rtitle">導覽</div></section>
+      <section class="rpanel"><div class="rbody">
+        <div class="rcol">
+          <button class="rb sm" data-cmd="THEME gray" data-theme="gray"><i class="tsw" style="background:#212830"></i><span>深色（2026 預設）</span></button>
+          <button class="rb sm" data-cmd="THEME dark" data-theme="dark"><i class="tsw" style="background:#000"></i><span>黑底</span></button>
+          <button class="rb sm" data-cmd="THEME light" data-theme="light"><i class="tsw" style="background:#fff"></i><span>白底</span></button>
+        </div>
+        <div class="rcol">
+          <button class="rb sm" data-cmd="THEME blue" data-theme="blue"><i class="tsw" style="background:#0d3b7a"></i><span>工程藍晒</span></button>
+        </div></div><div class="rtitle">背景</div></section>
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="PROPERTIES"><svg><use href="#i-props"/></svg><span>特性</span></button>
+        <button class="rb lg" data-cmd="LAYER"><svg><use href="#i-layers"/></svg><span>圖層性質</span></button>
+        <button class="rb lg" data-cmd="OPTIONS"><svg><use href="#i-opts"/></svg><span>選項</span></button>
+      </div><div class="rtitle">選項板</div></section>
     </div>
+
+    <div class="rpanels" data-rp="output">
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="PLOT"><svg><use href="#i-print"/></svg><span>列印 / PDF</span></button>
+        <button class="rb lg" data-cmd="PNGOUT"><svg><use href="#i-png"/></svg><span>匯出圖片</span></button>
+      </div><div class="rtitle">出圖</div></section>
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="DXFOUT"><svg><use href="#i-dxf"/></svg><span>轉存 DXF</span></button>
+        <button class="rb lg" data-cmd="MKDXF"><svg><use href="#i-redline"/></svg><span>標註 DXF</span></button>
+      </div><div class="rtitle">匯出</div></section>
+    </div>
+
+    <div class="rpanels" data-rp="help">
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="HELP"><svg><use href="#i-help"/></svg><span>使用說明</span></button>
+        <button class="rb lg" data-cmd="ABOUTFILE"><svg><use href="#i-info"/></svg><span>圖檔資訊</span></button>
+        <button class="rb lg" data-cmd="ABOUT"><svg><use href="#i-app"/></svg><span>關於</span></button>
+      </div><div class="rtitle">說明</div></section>
+    </div>
+  </div>
+
+  <div id="filetabs">
+    <button class="ftab start on" data-ft="start"><svg><use href="#i-home"/></svg>開始</button>
+    <span class="ftab doc" id="docTab" hidden data-ft="doc"><span id="docTabName">Drawing1</span><button class="fx" id="docClose" title="關閉圖檔">×</button></span>
+    <button class="ftab plus" data-cmd="OPEN" title="開啟圖檔">+</button>
   </div>
 
   <div id="main">
-    <div class="tbar vert" id="tb-left">
-      <i class="grip"></i>
-      <button class="tb" data-cmd="RL" title="紅線 (RL)"><svg><use href="#i-redline"/></svg></button>
-      <button class="tb" data-cmd="REVCLOUD" title="修訂雲形 (RC)"><svg><use href="#i-cloud"/></svg></button>
-      <button class="tb" data-cmd="MKT" title="文字註記 (MKT)"><svg><use href="#i-mktext"/></svg></button>
-      <i class="sep"></i>
-      <button class="tb" data-cmd="U" title="復原標註 (U / Ctrl+Z)"><svg><use href="#i-undo"/></svg></button>
-      <button class="tb" data-cmd="MKCLEAR" title="清除全部標註"><svg><use href="#i-erase"/></svg></button>
-      <i class="sep"></i>
-      <button class="tb" data-cmd="LAYOFF" title="關閉物件的圖層 (LAYOFF)"><svg><use href="#i-bulb-off"/></svg></button>
-      <button class="tb" data-cmd="LAYISO" title="隔離物件的圖層 (LAYISO)"><svg><use href="#i-bulb-on"/></svg></button>
-      <button class="tb" data-cmd="LAYON" title="開啟全部圖層 (LAYON)"><svg><use href="#i-layers"/></svg></button>
-    </div>
     <div id="view">
       <canvas id="cv"></canvas>
       <canvas id="ov"></canvas>
+      <div id="vtitle">[-][俯視][2D 線架構]</div>
+      <button id="viewcube" data-cmd="ZOOM E" title="主視圖（縮放實際範圍）">
+        <span class="vc-n">北</span><span class="vc-e">東</span><span class="vc-s">南</span><span class="vc-w">西</span><span class="vc-face">上</span>
+      </button>
+      <div id="navbar">
+        <button data-cmd="PAN" title="平移"><svg><use href="#i-pan"/></svg></button>
+        <button data-cmd="ZOOM E" title="縮放實際範圍"><svg><use href="#i-zoome"/></svg></button>
+        <button data-cmd="ZOOM W" title="縮放視窗"><svg><use href="#i-zoomw"/></svg></button>
+        <button data-cmd="ZOOM P" title="前一個"><svg><use href="#i-zoomp"/></svg></button>
+      </div>
+      <div id="cmdwin">
+        <div id="cmdhist" aria-live="polite"></div>
+        <div id="cmdsug" hidden></div>
+        <div id="cmdline">
+          <button class="cbtn" id="cmdHistBtn" title="展開歷程 (F2)"><svg><use href="#i-chev"/></svg></button>
+          <span class="cicon"><svg><use href="#i-prompt"/></svg></span>
+          <span id="prompt">指令:</span><input id="cmdin" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go" placeholder="輸入指令">
+        </div>
+      </div>
+      <div id="dyntip" hidden></div>
+      <div id="snaptip" hidden></div>
+
       <div id="welcome">
-        <div class="wbox">
-          <div class="wtitle"><svg class="ic"><use href="#i-app"/></svg> CAD 看圖</div>
-          <p>開啟 AutoCAD 圖檔（DWG / DXF），檔案只在這台裝置上處理，不會上傳。</p>
-          <button class="btn primary" data-cmd="OPEN"><svg class="ic"><use href="#i-open"/></svg> 開啟 DWG / DXF 檔案</button>
-          <p class="muted small">也可以把檔案直接拖曳到這裡。中文 Big5 / UTF-8 會自動判斷。</p>
-          <div class="wkeys">
-            <span><kbd>滾輪</kbd> 縮放</span><span><kbd>中鍵拖曳</kbd> 平移</span><span><kbd>雙按中鍵</kbd> 實際範圍</span>
-            <span><kbd>DI</kbd> 距離</span><span><kbd>AA</kbd> 面積</span><span><kbd>LA</kbd> 圖層</span><span><kbd>F1</kbd> 說明</span>
+        <div class="startpage">
+          <div class="st-left">
+            <div class="st-brand"><svg><use href="#i-logo"/></svg><div><b>CAD 看圖</b><span>2026</span></div></div>
+            <button class="st-open" data-cmd="OPEN"><svg><use href="#i-open"/></svg>開啟檔案…</button>
+            <p class="st-note">DWG / DXF，圖檔只在這台裝置上處理，不會上傳。<br>也可以直接把檔案拖曳到這裡。</p>
+            <button class="st-link" data-cmd="HELP">使用說明</button>
+          </div>
+          <div class="st-right">
+            <h2>快速入門</h2>
+            <div class="st-cards">
+              <div class="st-card"><b>瀏覽</b><span>滾輪縮放、中鍵拖曳平移、雙按中鍵看全圖。手機兩指縮放、單指平移。</span></div>
+              <div class="st-card"><b>指令</b><span>直接打 DI、AA、LA、Z E… 會自動建議指令，Enter 或空白鍵執行。</span></div>
+              <div class="st-card"><b>量測</b><span>距離、面積會換算 m、台尺、m²、坪，鎖點到端點、中點、交點。</span></div>
+              <div class="st-card"><b>統計</b><span>TLEN 依圖層統計長度面積，BCOUNT 算圖塊數量，可複製到 Excel。</span></div>
+              <div class="st-card"><b>標註</b><span>紅線、修訂雲形、文字註記，可列印、匯出 PNG 或同座標 DXF。</span></div>
+              <div class="st-card"><b>中文</b><span>Big5 / UTF-8 自動判斷；有亂碼時在狀態列切換編碼。</span></div>
+            </div>
           </div>
         </div>
       </div>
-      <div id="snaptip" hidden></div>
     </div>
     <aside id="palette" hidden>
-      <div class="pal-title"><span>特性</span><button class="xbtn" data-close-palette title="關閉"><svg><use href="#i-close"/></svg></button></div>
+      <div class="pal-title"><span>特性</span><button class="xbtn" data-close-palette title="關閉">×</button></div>
       <div class="pal-sel" id="palSel">未選取物件</div>
       <div class="pal-body" id="palBody"></div>
     </aside>
   </div>
 
-  <div id="tabs">
-    <span class="tabnav">◀ ▶</span>
-    <button class="tab on" data-tab="model">模型</button>
-    <span id="layoutTabs"></span>
-  </div>
-
-  <div id="cmdwin">
-    <div id="cmdhist" aria-live="polite"></div>
-    <div id="cmdline"><span id="prompt">指令:</span><input id="cmdin" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go"></div>
-  </div>
-
-  <div id="statusbar">
-    <span id="coords">0.0000, 0.0000, 0.0000</span>
-    <button class="stog" data-tog="grid" title="格線 (F7)">格線</button>
-    <button class="stog" data-tog="ortho" title="正交 (F8)">正交</button>
-    <button class="stog on" data-tog="osnap" title="物件鎖點 (F3)">物件鎖點</button>
-    <button class="stog" data-tog="lwt" title="顯示線寬">線寬</button>
-    <span class="stog ro">模型</span>
+  <footer id="statusbar">
+    <div id="tabs">
+      <button class="tab on" data-tab="model">模型</button>
+      <span id="layoutTabs"></span>
+    </div>
     <span class="sfill"></span>
-    <label class="ssel" title="圖面單位（量測換算用）">單位
-      <select id="unitSel">
-        <option value="mm">公釐 mm</option><option value="cm">公分 cm</option><option value="m">公尺 m</option><option value="in">英吋</option><option value="ft">英尺</option>
-      </select></label>
-    <label class="ssel" title="中文編碼（變更後重新讀取）">編碼
-      <select id="encSel">
-        <option value="auto">自動</option><option value="big5">Big5 繁中</option><option value="utf-8">UTF-8</option><option value="gbk">GBK 簡中</option><option value="none">不轉換</option>
-      </select></label>
-    <label class="ssel" title="背景">背景
-      <select id="themeSel">
-        <option value="dark">黑底</option><option value="gray">深灰</option><option value="light">白底</option><option value="blue">藍晒</option>
-      </select></label>
-  </div>
+    <span id="coords">0.0000, 0.0000, 0.0000</span>
+    <span class="stmodel"><svg><use href="#i-model"/></svg>模型</span>
+    <button class="stog" data-tog="grid" title="格線 (F7)"><svg><use href="#i-grid"/></svg></button>
+    <button class="stog" data-tog="ortho" title="正交 (F8)"><svg><use href="#i-ortho"/></svg></button>
+    <button class="stog" data-tog="osnap" title="物件鎖點 (F3)"><svg><use href="#i-osnap"/></svg></button>
+    <button class="stog" data-tog="dyn" title="動態輸入 (F12)"><svg><use href="#i-dyn"/></svg></button>
+    <button class="stog" data-tog="lwt" title="顯示線寬"><svg><use href="#i-lwt"/></svg></button>
+    <i class="ssep"></i>
+    <label class="ssel" title="圖面單位（量測換算用）">
+      <select id="unitSel"><option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option><option value="in">in</option><option value="ft">ft</option></select></label>
+    <label class="ssel" title="中文編碼（變更後重新讀取）">
+      <select id="encSel"><option value="auto">編碼 自動</option><option value="big5">Big5</option><option value="utf-8">UTF-8</option><option value="gbk">GBK</option><option value="none">不轉換</option></select></label>
+    <label class="ssel" title="背景">
+      <select id="themeSel"><option value="gray">深色</option><option value="dark">黑底</option><option value="light">白底</option><option value="blue">藍晒</option></select></label>
+  </footer>
 </div>
 
-<div id="dlgLayer" class="dlg" hidden></div>
 <div id="dlgs"></div>
 <div id="loading" hidden><div class="lbox"><div class="spin"></div><div id="loadMsg">讀取中…</div></div></div>
 <div id="printArea"></div>

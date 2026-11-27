@@ -11,15 +11,15 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('cadv:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('cadv:' + k, JSON.stringify(v)); } catch { } },
 };
-export const settings = Object.assign({
-  theme: 'dark', crosshair: 5, osnapModes: { end: true, mid: true, cen: true, qua: false, int: true, nod: true, ins: true, nea: false },
+export const settings = Object.assign({ v: 2,
+  theme: 'gray', crosshair: 5, dyn: true, osnapModes: { end: true, mid: true, cen: true, qua: false, int: true, nod: true, ins: true, nea: false },
   grid: false, ortho: false, osnap: true, lwt: false, encoding: 'auto', wheelInvert: false, textScale: 1,
-}, store.get('settings', {}));
+}, (() => { const o = store.get('settings', {}); if (o.v !== 2) { delete o.theme; o.v = 2; } return o; })());
 export function saveSettings() { store.set('settings', settings); }
 
 export const THEMES = {
   dark: { bg: '#000000', fg: '#ffffff', grid: '#262626', grid2: '#3a3a3a', cross: '#ffffff', snap: '#ffd400', mk: '#ff3b30', sel: '#5aa0ff' },
-  gray: { bg: '#212830', fg: '#ffffff', grid: '#2c3540', grid2: '#3a4552', cross: '#ffffff', snap: '#ffd400', mk: '#ff4d40', sel: '#5aa0ff' },
+  gray: { bg: '#212830', fg: '#ffffff', grid: '#283039', grid2: '#333d49', cross: '#ffffff', snap: '#ffd400', mk: '#ff4d40', sel: '#3d9bff' },
   light: { bg: '#ffffff', fg: '#000000', grid: '#ececec', grid2: '#d6d6d6', cross: '#000000', snap: '#d48a00', mk: '#e00000', sel: '#0060ff' },
   blue: { bg: '#0d3b7a', fg: '#eaf3ff', grid: '#164a90', grid2: '#2058a2', cross: '#ffffff', snap: '#ffe066', mk: '#ff5a4f', sel: '#ffe066', mono: '#dcebff' },
   print: { bg: '#ffffff', fg: '#000000', grid: '#fff', grid2: '#fff', cross: '#000', snap: '#000', mk: '#e00000', sel: '#000', mono: '#000000' },
@@ -41,6 +41,7 @@ export const S = {
   viewStack: [],
   panMode: false,
   touch: matchMedia('(pointer: coarse)').matches,
+  hover: -1, pendingInfo: null,
 };
 
 const cv = $('#cv'), ov = $('#ov'), viewEl = $('#view');
@@ -191,18 +192,27 @@ function setDoc(D) {
   S.units = iu === 4 ? 'mm' : iu === 5 ? 'cm' : iu === 6 ? 'm' : iu === 1 ? 'in' : iu === 2 ? 'ft' : (Math.hypot(w, h) > 20000 ? 'mm' : 'm');
   $('#unitSel').value = S.units;
   S.D = D;
-  S.sel.clear();
+  S.sel.clear(); S.hover = -1;
   S.markups = loadMarkups();
   S.redo = [];
   S.viewStack = [];
-  $('#welcome').hidden = true;
-  $('#ttl').textContent = `CAD 看圖 - [${D.info.name}]`;
+  $('#ttl').innerHTML = `CAD 看圖 2026&nbsp;&nbsp;<b>${esc(D.info.name)}</b>`;
+  $('#docTabName').textContent = D.info.name;
+  $('#docTab').hidden = false;
+  showStart(false);
   document.title = `${D.info.name} - CAD 看圖`;
   // 配置頁籤
   $('#layoutTabs').innerHTML = (D.layouts || []).map(n => `<button class="tab dis" data-layout="${esc(n)}">${esc(n)}</button>`).join('');
   zoomExtents(false);
   refreshLayerUI();
   updateSelectionUI();
+}
+
+export function showStart(on) {
+  $('#welcome').hidden = !on;
+  $('[data-ft="start"]').classList.toggle('on', on);
+  $('#docTab').classList.toggle('on', !on && !!S.D);
+  if (!on) requestRender();
 }
 
 // ---------------------------------------------------------------- 檢視轉換
@@ -481,47 +491,71 @@ function drawText(c, tx, v, W, H, dpr, col) {
   }
 }
 
-function drawSelection(c, v, W, H, dpr, T) {
+function entPath(c, e, ox, oy) {
+  const D = S.D, P = D.pts;
+  c.beginPath();
+  if (D.entP0[e] >= 0) for (let i = D.entP0[e]; i < D.entP1[e]; i++) {
+    if (layerHidden(D.pl[i])) continue;
+    const st = D.ps[i], n = D.pn[i], k = D.pk[i];
+    if (k === 2) { for (let j = 0; j + 1 < n; j += 2) { const a = 2 * (st + j); c.moveTo(P[a] - ox, P[a + 1] - oy); c.lineTo(P[a + 2] - ox, P[a + 3] - oy); } continue; }
+    if (k === 1) {
+      let off = st;
+      for (let r = 0; r < D.prn[i]; r++) { const rn = D.rings[D.prs[i] + r]; c.moveTo(P[2 * off] - ox, P[2 * off + 1] - oy); for (let j = 1; j < rn; j++) c.lineTo(P[2 * (off + j)] - ox, P[2 * (off + j) + 1] - oy); c.closePath(); off += rn; }
+      continue;
+    }
+    c.moveTo(P[2 * st] - ox, P[2 * st + 1] - oy);
+    if (n === 1) c.lineTo(P[2 * st] - ox + 1e-9, P[2 * st + 1] - oy);
+    for (let j = 1; j < n; j++) c.lineTo(P[2 * (st + j)] - ox, P[2 * (st + j) + 1] - oy);
+    if (D.pf[i] & 1) c.closePath();
+  }
+}
+function entTextRects(c, e, v, W, H, dpr, pad = 2) {
   const D = S.D;
+  if (D.entT0[e] < 0) return;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (let i = D.entT0[e]; i < D.entT1[e]; i++) {
+    if (layerHidden(D.texts[i].l)) continue;
+    const b = D.texts[i].bb;
+    const [x0, y0] = toScreen(b[0], b[3], v, W, H), [x1, y1] = toScreen(b[2], b[1], v, W, H);
+    c.strokeRect(x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad);
+  }
+}
+// 物件外框描繪（選取 / 滑過）
+export function strokeEnt(c, e, v, W, H, dpr, color, widthPx, alpha = 1) {
   const s = v.s;
   c.save();
-  c.setLineDash([5 / s, 4 / s]);
-  const grips = [];
-  for (const e of S.sel) {
-    const p0 = D.entP0[e];
-    if (p0 >= 0) for (let i = p0; i < D.entP1[e]; i++) {
-      const T2 = { ox: v.cx, oy: v.cy };
-      c.setTransform(dpr * s, 0, 0, -dpr * s, dpr * W / 2, dpr * H / 2);
-      const P = D.pts, st = D.ps[i], n = D.pn[i];
-      c.beginPath();
-      if (D.pk[i] === 2) { for (let j = 0; j + 1 < n; j += 2) { const a = 2 * (st + j); c.moveTo(P[a] - T2.ox, P[a + 1] - T2.oy); c.lineTo(P[a + 2] - T2.ox, P[a + 3] - T2.oy); } }
-      else {
-        c.moveTo(P[2 * st] - T2.ox, P[2 * st + 1] - T2.oy);
-        for (let j = 1; j < n; j++) c.lineTo(P[2 * (st + j)] - T2.ox, P[2 * (st + j) + 1] - T2.oy);
-        if (D.pf[i] & 1) c.closePath();
-      }
-      c.lineWidth = 2.2 / s;
-      c.strokeStyle = T.sel;
-      c.stroke();
-      if (S.sel.size <= 30 && (D.pf[i] & 2) && n <= 200) for (let j = 0; j < n; j++) grips.push(P[2 * (st + j)], P[2 * (st + j) + 1]);
-      else if (S.sel.size <= 30 && n > 1 && D.pk[i] === 0) grips.push(P[2 * st], P[2 * st + 1], P[2 * (st + n - 1)], P[2 * (st + n - 1) + 1]);
-    }
-    if (D.entT0[e] >= 0) for (let i = D.entT0[e]; i < D.entT1[e]; i++) {
-      const b = D.texts[i].bb;
-      const [x0, y0] = toScreen(b[0], b[3], v, W, H), [x1, y1] = toScreen(b[2], b[1], v, W, H);
-      c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      c.setLineDash([4, 3]); c.lineWidth = 1.5; c.strokeStyle = T.sel;
-      c.strokeRect(x0, y0, x1 - x0, y1 - y0);
-      c.setLineDash([5 / s, 4 / s]);
-      if (S.sel.size <= 30) grips.push(D.texts[i].x, D.texts[i].y);
-    }
-  }
+  c.globalAlpha = alpha;
+  c.strokeStyle = color; c.lineJoin = 'round'; c.lineCap = 'round';
+  c.setTransform(dpr * s, 0, 0, -dpr * s, dpr * W / 2, dpr * H / 2);
+  entPath(c, e, v.cx, v.cy);
+  c.lineWidth = widthPx / s;
+  c.stroke();
+  c.lineWidth = Math.max(1, widthPx / 2.5);
+  entTextRects(c, e, v, W, H, dpr);
   c.restore();
+}
+function drawSelection(c, v, W, H, dpr, T) {
+  const D = S.D;
+  const many = S.sel.size > 3000;
+  for (const e of S.sel) strokeEnt(c, e, v, W, H, dpr, T.sel, many ? 2 : 5, 0.35);
+  for (const e of S.sel) strokeEnt(c, e, v, W, H, dpr, T.sel, 1.6, 1);
+  if (S.sel.size > 30) { c.setTransform(dpr, 0, 0, dpr, 0, 0); return; }
+  const grips = [];
+  const P = D.pts;
+  for (const e of S.sel) {
+    if (D.entP0[e] >= 0) for (let i = D.entP0[e]; i < D.entP1[e]; i++) {
+      const st = D.ps[i], n = D.pn[i];
+      if ((D.pf[i] & 2) && n <= 200) for (let j = 0; j < n; j++) grips.push(P[2 * (st + j)], P[2 * (st + j) + 1]);
+      else if (n > 1 && D.pk[i] === 0) grips.push(P[2 * st], P[2 * st + 1], P[2 * (st + n - 1)], P[2 * (st + n - 1) + 1]);
+      if (!isNaN(D.pcx[i])) grips.push(D.pcx[i], D.pcy[i]);
+    }
+    if (D.entT0[e] >= 0) for (let i = D.entT0[e]; i < D.entT1[e]; i++) grips.push(D.texts[i].x, D.texts[i].y);
+  }
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
-  c.fillStyle = '#0050ff'; c.strokeStyle = '#000'; c.lineWidth = 1;
+  c.fillStyle = '#2f80ed'; c.strokeStyle = '#0b1e3a'; c.lineWidth = 1;
   for (let i = 0; i < grips.length && i < 4000; i += 2) {
     const [x, y] = toScreen(grips[i], grips[i + 1], v, W, H);
-    c.fillRect(x - 3.5, y - 3.5, 7, 7); c.strokeRect(x - 3.5, y - 3.5, 7, 7);
+    c.fillRect(x - 4, y - 4, 8, 8); c.strokeRect(x - 4, y - 4, 8, 8);
   }
 }
 
@@ -533,6 +567,7 @@ export function drawOverlay() {
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, W, H);
   drawMarkups(c, S.view, W, H, T);
+  if (S.D && S.hover >= 0 && !S.sel.has(S.hover) && !S.touch) strokeEnt(c, S.hover, S.view, W, H, dpr, T.sel, 3, 0.75);
   if (S.rubber && S.mouse) { c.save(); try { S.rubber(c, curWorld()); } catch { } c.restore(); }
   if (S.winSel) {
     const { x0, y0, x1, y1 } = S.winSel;
@@ -569,6 +604,32 @@ export function drawOverlay() {
       tip.style.left = (x + 14) + 'px'; tip.style.top = (y + 14) + 'px';
     } else tip.hidden = true;
   } else tip.hidden = true;
+  drawDynTip();
+}
+function drawDynTip() {
+  const el = $('#dyntip');
+  const pi = S.pendingInfo;
+  const typed = cmdin.value;
+  if (!settings.dyn || S.touch || !S.mouse || (!pi && !typed) || (pi && pi.kind === 'string' && !typed)) { el.hidden = true; return; }
+  let html = '';
+  if (pi) {
+    const p = pi.prompt.replace(/\s*\[.*?\]\s*/g, ' ').replace(/\s*<[^>]*>\s*/g, ' ').replace(/[:：]\s*$/, '').trim().replace(/或$/, '').trim();
+    html = esc(p);
+    if (typed) html += `<span class="dv typing">${esc(typed)}</span>`;
+    else if (pi.kind === 'point' && S.D) {
+      const w = curWorld();
+      if (pi.base && w) {
+        const dx = w[0] - pi.base[0], dy = w[1] - pi.base[1];
+        html += `<span class="dv">${fmt(Math.hypot(dx, dy))}</span><span class="dv">${fmt(((Math.atan2(dy, dx) * 180 / Math.PI) + 360) % 360, 1)}°</span>`;
+      } else if (w) html += `<span class="dv">${fmt(wx(w[0]))}</span><span class="dv">${fmt(wy(w[1]))}</span>`;
+    }
+  } else html = `<span class="dv typing">${esc(typed)}</span>`;
+  el.innerHTML = html;
+  el.hidden = false;
+  const { sx, sy } = S.mouse;
+  const r = el.getBoundingClientRect();
+  el.style.left = Math.min(S.W - r.width - 4, sx + 20) + 'px';
+  el.style.top = Math.min(S.H - r.height - 50, sy + 20) + 'px';
 }
 function drawUCS(c, H, T) {
   const x = 14, y = H - 14, L = 34;
@@ -582,8 +643,8 @@ function drawUCS(c, H, T) {
 }
 export const SNAP_NAMES = { end: '端點', mid: '中點', cen: '中心點', qua: '四分點', int: '交點', nod: '節點', ins: '插入點', nea: '最近點' };
 function drawSnapMarker(c, t, x, y, col) {
-  c.strokeStyle = col; c.lineWidth = 2; c.beginPath();
-  const r = 6;
+  c.strokeStyle = col; c.lineWidth = 2.2; c.beginPath();
+  const r = 7;
   if (t === 'end') c.rect(x - r, y - r, 2 * r, 2 * r);
   else if (t === 'mid') { c.moveTo(x, y - r - 1); c.lineTo(x + r + 1, y + r); c.lineTo(x - r - 1, y + r); c.closePath(); }
   else if (t === 'cen') c.arc(x, y, r + 1, 0, Math.PI * 2);
@@ -982,11 +1043,12 @@ let pendingWantsPoint = () => false;
 export function setPendingProbe(fn) { pendingWantsPoint = fn; }
 
 export const app = { $, $$, ctx, cv, ov, viewEl, cmdin, store, octx };
+window.__cadv = S;
 initCommands(app);
 
 // Service worker（離線使用）
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => { });
 }
-msg('CAD 看圖 已就緒。按 Ctrl+O 或工具列的資料夾圖示開啟 DWG / DXF。輸入指令後按 Enter 或空白鍵，F1 看說明。');
+msg('CAD 看圖 2026 已就緒。開啟 DWG / DXF 後直接輸入指令，F1 看說明。');
 setPrompt('指令:');

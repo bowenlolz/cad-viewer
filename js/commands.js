@@ -4,7 +4,7 @@ import {
   openFile, loadBuffer, callWorker, loading, toScreen, toWorld, zoomTo, zoomExtents, pushView, zoomPrev,
   requestRender, renderTo, theme, layerHidden, drawOverlay, drawMarkups, addMarkup, saveMarkups, curWorld,
   pickEnt, entsInRect, findSnap, updateSelectionUI, refreshLayerUI, setLayer, renderPalette, typeName, entRows,
-  esc, setPendingProbe, layerRowHTML, bulgeArc,
+  esc, setPendingProbe, layerRowHTML, bulgeArc, showStart,
 } from './app.js';
 
 const CANCEL = Symbol('cancel');
@@ -28,6 +28,8 @@ export function initCommands(app) {
 // ================================================================ 輸入原語
 function ask(kind, prompt, opts = {}) {
   setPrompt(prompt);
+  S.pendingInfo = { kind, prompt, base: opts.base };
+  hideSug();
   return new Promise((res, rej) => { pending = { kind, res, rej, opts }; drawOverlay(); });
 }
 const getPoint = (prompt, opts) => ask('point', prompt, opts);
@@ -38,8 +40,8 @@ async function getSelection(prompt = '選取物件:', single = false) {
   const r = await ask('select', prompt, { single });
   return r;
 }
-function resolvePending(v) { const p = pending; pending = null; if (p) p.res(v); }
-function cancelPending() { const p = pending; pending = null; if (p) p.rej(CANCEL); }
+function resolvePending(v) { const p = pending; pending = null; S.pendingInfo = null; if (p) p.res(v); }
+function cancelPending() { const p = pending; pending = null; S.pendingInfo = null; if (p) p.rej(CANCEL); }
 
 function parsePointInput(txt, last) {
   const t = txt.replace(/\s+/g, '');
@@ -61,6 +63,7 @@ function parsePointInput(txt, last) {
 }
 
 function submitInput() {
+  hideSug();
   const raw = A.cmdin.value;
   const txt = raw.trim();
   A.cmdin.value = '';
@@ -119,6 +122,7 @@ export async function runCommand(text, repeat) {
     else { msg('錯誤：' + (e && e.message || e), 'err'); console.error(e); }
   } finally {
     pending = null;
+    S.pendingInfo = null;
     busy = null;
     S.rubber = null;
     S.panMode = false;
@@ -129,7 +133,7 @@ export async function runCommand(text, repeat) {
   }
 }
 function markToolbar(name, on) {
-  for (const b of A.$$(`.tb[data-cmd]`)) if (b.dataset.cmd.split(' ')[0] === name) b.classList.toggle('on', on);
+  for (const b of A.$$(`.rb[data-cmd], #navbar [data-cmd]`)) if ((ALIAS[b.dataset.cmd.split(' ')[0]] || b.dataset.cmd.split(' ')[0]) === name && !b.dataset.theme) b.classList.toggle('on', on);
 }
 
 // ---------------------------------------------------------------- 檔案
@@ -199,9 +203,10 @@ def('THEME', ['BG'], async (args) => {
 }, false);
 
 // ---------------------------------------------------------------- 查詢
-def('DIST', ['DI'], async () => {
+def('DIST', ['DI'], async (args) => {
   const p1 = await getPoint('指定第一點:');
   if (!p1) return;
+  if ((args[0] || '').toUpperCase() === 'M') return multiDist(p1);
   S.rubber = (c, p) => { p = applyOrtho(p, p1); rubberLine(c, p1, p, lenShort(Math.hypot(p[0] - p1[0], p[1] - p1[1]))); };
   const p2 = await getPoint('指定第二點或 [多點(M)]:', { base: p1, keywords: ['M'] });
   if (!p2) return;
@@ -293,7 +298,7 @@ def('TLEN', ['LENSUM', 'TOTALLENGTH'], async () => {
   statsDialog(sel);
 });
 def('BCOUNT', ['COUNT', 'BC'], async () => blockCountDialog());
-def('FIND', ['FD'], async () => findDialog());
+def('FIND', ['FD'], async (args) => findDialog(args.join(' ')));
 def('PROPERTIES', ['PR', 'PROPS', 'CH', 'MO'], async () => { togglePalette(); }, false);
 def('UNITS', ['UN'], async () => {
   const r = await getPoint(`圖面單位 [公釐(MM)/公分(CM)/公尺(M)/英吋(IN)/英尺(FT)] <${S.units.toUpperCase()}>:`, { keywords: ['MM', 'CM', 'M', 'IN', 'FT'] });
@@ -427,7 +432,7 @@ def('MKDXF', ['MARKUPDXF'], async () => {
 def('OPTIONS', ['OP', 'PREFERENCES', 'OSNAP', 'OS', 'DS'], async () => optionsDialog(), false);
 def('HELP', ['?', 'H'], async () => helpDialog(), false);
 def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '1.0.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '2026（1.1.0）'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 // ================================================================ 預覽繪製
@@ -530,6 +535,8 @@ function bindPointer() {
       }
     }
     if (pending && pending.kind === 'point') S.snap = findSnap(sx, sy); else S.snap = null;
+    const wantHover = S.D && !down && !S.touch && !S.panMode && (!pending || pending.kind === 'select');
+    S.hover = wantHover ? pickEnt(sx, sy) : -1;
     drawOverlay();
     updateCoords();
   });
@@ -636,7 +643,14 @@ function updateCoords() {
 // ================================================================ 鍵盤
 function bindKeys() {
   const cin = A.cmdin;
+  cin.addEventListener('input', () => { updateSug(); drawOverlay(); });
+  cin.addEventListener('blur', () => setTimeout(hideSug, 150));
   cin.addEventListener('keydown', (e) => {
+    if (sugOpen()) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); moveSug(e.key === 'ArrowDown' ? 1 : -1); return; }
+      if (e.key === 'Tab' || ((e.key === 'Enter' || e.key === ' ') && sugIdx >= 0)) { e.preventDefault(); pickSug(sugIdx >= 0 ? sugIdx : 0); return; }
+      if (e.key === 'Escape') { hideSug(); }
+    }
     if (e.key === 'Enter' || (e.key === ' ' && !(pending && pending.kind === 'string' && pending.opts.spaces))) {
       e.preventDefault(); submitInput(); return;
     }
@@ -671,6 +685,7 @@ function bindKeys() {
     if (k === 'F3') { e.preventDefault(); toggle('osnap'); return; }
     if (k === 'F7') { e.preventDefault(); toggle('grid'); return; }
     if (k === 'F8') { e.preventDefault(); toggle('ortho'); return; }
+    if (k === 'F12') { e.preventDefault(); toggle('dyn'); return; }
     if (e.ctrlKey || e.metaKey) {
       const kk = k.toLowerCase();
       if (kk === 'o') { e.preventDefault(); A.$('#fileIn').click(); return; }
@@ -689,7 +704,7 @@ function bindKeys() {
 }
 function toggle(name) {
   settings[name] = !settings[name]; saveSettings(); applySettingsUI();
-  const names = { osnap: '物件鎖點', grid: '格線', ortho: '正交', lwt: '線寬' };
+  const names = { osnap: '物件鎖點', grid: '格線', ortho: '正交', lwt: '線寬', dyn: '動態輸入' };
   msg(`<${names[name]} ${settings[name] ? '開' : '關'}>`);
   requestRender();
 }
@@ -698,6 +713,7 @@ function applySettingsUI() {
   A.$('#themeSel').value = settings.theme;
   A.$('#encSel').value = settings.encoding;
   A.viewEl.style.background = THEMES[settings.theme].bg;
+  for (const b of A.$$('[data-theme]')) b.classList.toggle('on', b.dataset.theme === settings.theme);
 }
 
 // ================================================================ 介面繫結
@@ -725,9 +741,36 @@ function bindUI() {
     m.addEventListener('mouseenter', () => { if (menus.some(x => x.classList.contains('open')) && !m.classList.contains('open')) { closeMenus(); m.classList.add('open'); } });
   }
   document.addEventListener('pointerdown', (e) => {
-    if (!e.target.closest('.menu')) closeMenus();
+    if (!e.target.closest('.menu')) for (const m of A.$$('.menu.open')) m.classList.remove('open');
+    if (!e.target.closest('#ribbon, #ribtabs')) document.body.classList.remove('rib-pop');
     if (!e.target.closest('#layerCombo')) A.$('#layerCombo').classList.remove('open');
   });
+  // 功能區
+  const ribPos = () => { const r = A.$('#ribtabs').getBoundingClientRect(); A.$('#ribbon').style.top = r.bottom + 'px'; };
+  for (const t of A.$$('.rtab')) {
+    t.addEventListener('click', () => {
+      const wasOn = t.classList.contains('on');
+      for (const x of A.$$('.rtab')) x.classList.toggle('on', x === t);
+      for (const p of A.$$('.rpanels')) p.classList.toggle('on', p.dataset.rp === t.dataset.rt);
+      if (document.body.classList.contains('rib-min')) {
+        const pop = !(wasOn && document.body.classList.contains('rib-pop'));
+        document.body.classList.toggle('rib-pop', pop); ribPos();
+      }
+    });
+    t.addEventListener('dblclick', () => setRibbonMin(!document.body.classList.contains('rib-min')));
+  }
+  A.$('#ribMin').addEventListener('click', () => setRibbonMin(!document.body.classList.contains('rib-min')));
+  setRibbonMin(matchMedia('(max-width: 700px)').matches || !!A.store.get('ribMin', false), true);
+  // 檔案頁籤
+  A.$('[data-ft="start"]').addEventListener('click', () => showStart(true));
+  A.$('#docTab').addEventListener('click', (e) => { if (e.target.closest('#docClose')) return; showStart(false); });
+  A.$('#docClose').addEventListener('click', (e) => { e.stopPropagation(); closeDoc(); });
+  // 上方搜尋
+  A.$('#topSearch').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); if (!S.D) { msg('請先開啟圖檔。', 'err'); return; } findDialog(e.target.value); e.target.blur(); }
+  });
+  A.$('#cmdHistBtn').addEventListener('click', () => A.$('#cmdhist').classList.toggle('tall'));
+  A.$('#cmdsug').addEventListener('pointerdown', (e) => { const r = e.target.closest('.sug'); if (r) { e.preventDefault(); pickSug(+r.dataset.i); } });
   // 圖層下拉
   const combo = A.$('#layerCombo');
   combo.addEventListener('click', (e) => {
@@ -762,8 +805,75 @@ function bindUI() {
   A.$('#tabs').addEventListener('click', (e) => { if (e.target.closest('[data-layout]')) msg('目前只支援模型空間檢視；配置（圖紙空間）請在 AutoCAD 中開啟。'); });
   document.addEventListener('layerschanged', () => { if (layerDlg) layerDlg.refresh(); });
   if (S.touch) A.viewEl.classList.add('touch');
+  window.addEventListener('resize', () => { if (document.body.classList.contains('rib-pop')) closeMenus(); });
 }
-function closeMenus() { for (const m of A.$$('.menu.open')) m.classList.remove('open'); }
+function closeMenus() { for (const m of A.$$('.menu.open')) m.classList.remove('open'); document.body.classList.remove('rib-pop'); }
+function setRibbonMin(on, init) {
+  document.body.classList.toggle('rib-min', on);
+  document.body.classList.remove('rib-pop');
+  if (!init) A.store.set('ribMin', on);
+  setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
+}
+function closeDoc() {
+  S.D = null; S.file = null; S.sel.clear(); S.markups = []; S.hover = -1;
+  A.$('#docTab').hidden = true;
+  A.$('#ttl').textContent = 'CAD 看圖 2026';
+  document.title = 'CAD 看圖 - DWG / DXF 檢視器';
+  A.$('#layoutTabs').innerHTML = '';
+  A.$('#layerComboVal').innerHTML = '<span class="muted">（尚未開啟圖檔）</span>';
+  A.$('#layerDrop').innerHTML = '';
+  showStart(true);
+  requestRender();
+  if (!A.$('#palette').hidden) renderPalette();
+}
+
+// ---- 指令自動完成
+const CMD_DESC = {
+  OPEN: '開啟圖檔', ZOOM: '縮放（E 實際範圍 / W 視窗 / P 前一個）', PAN: '即時平移', REGEN: '重生', THEME: '背景顏色',
+  DIST: '量距離', AREA: '量面積', ID: '點位座標', LIST: '列示物件資料', TLEN: '長度 / 面積統計', BCOUNT: '圖塊數量統計', FIND: '尋找文字',
+  PROPERTIES: '特性選項板', UNITS: '圖面單位', LAYER: '圖層性質管理員', LAYOFF: '關閉物件的圖層', LAYISO: '隔離圖層', LAYUNISO: '取消隔離',
+  LAYON: '開啟全部圖層', SELECTALL: '全選', RL: '紅線標註', REVCLOUD: '修訂雲形', MKT: '文字註記', U: '復原標註', REDO: '重做標註',
+  MKCLEAR: '清除全部標註', PNGOUT: '匯出 PNG 圖片', PLOT: '列印 / PDF', DXFOUT: 'DWG 轉存 DXF', MKDXF: '匯出標註 DXF', OPTIONS: '選項',
+  HELP: '使用說明', ABOUT: '關於', ABOUTFILE: '圖檔資訊',
+};
+let sugList = [], sugIdx = -1;
+const sugOpen = () => !A.$('#cmdsug').hidden;
+function hideSug() { A.$('#cmdsug').hidden = true; sugList = []; sugIdx = -1; }
+function updateSug() {
+  const q = A.cmdin.value.trim();
+  if (pending || !q || /\s/.test(q)) { hideSug(); return; }
+  const Q = q.toUpperCase();
+  const out = [];
+  for (const [name, c] of Object.entries(CMDS)) {
+    if (!CMD_DESC[name]) continue;
+    const als = Object.keys(ALIAS).filter(k => ALIAS[k] === name && !/\d/.test(k));
+    let score = -1;
+    if (name === Q || als.includes(Q)) score = 0;
+    else if (name.startsWith(Q)) score = 1;
+    else if (als.some(a => a.startsWith(Q))) score = 2;
+    else if (CMD_DESC[name].includes(q)) score = 3;
+    if (score >= 0) out.push({ name, als, score, desc: CMD_DESC[name] });
+    void c;
+  }
+  out.sort((a, b) => a.score - b.score || a.name.length - b.name.length);
+  sugList = out.slice(0, 8);
+  sugIdx = sugList.length ? 0 : -1;
+  renderSug();
+}
+function renderSug() {
+  const el = A.$('#cmdsug');
+  if (!sugList.length) { el.hidden = true; return; }
+  el.innerHTML = sugList.map((s, i) => `<div class="sug${i === sugIdx ? ' on' : ''}" data-i="${i}"><b>${s.name}</b><span>${esc(s.desc)}</span><i>${esc(s.als.slice(0, 3).join(' · '))}</i></div>`).join('');
+  el.hidden = false;
+}
+function moveSug(d) { if (!sugList.length) return; sugIdx = (sugIdx + d + sugList.length) % sugList.length; renderSug(); }
+function pickSug(i) {
+  const s = sugList[i]; if (!s) return;
+  A.cmdin.value = '';
+  hideSug();
+  cmdHistory.push(s.name); histPos = -1;
+  runCommand(s.name);
+}
 
 function togglePalette() { showPalette(A.$('#palette').hidden); }
 function showPalette(on) {
@@ -900,7 +1010,7 @@ function layerDialog() {
 }
 
 // ---- 尋找文字
-function findDialog() {
+function findDialog(initial) {
   const D = S.D;
   const d = dialog('尋找文字', `<div style="display:flex;gap:6px;margin-bottom:6px"><input type="search" id="fdQ" placeholder="輸入要找的文字，例如 樁號、人孔、800" style="flex:1"><button class="btn" id="fdGo">尋找</button></div>
     <div class="tablebox" style="max-height:50vh"><table class="ltab" id="fdTab"><tr><th>內容</th><th>圖層</th><th>類型</th></tr></table></div><div class="small muted" id="fdInfo" style="margin-top:4px">點選結果可縮放到該位置。</div>`,
@@ -928,6 +1038,7 @@ function findDialog() {
     r.classList.add('sel');
   });
   d.el.querySelector('[data-ok]').onclick = d.close;
+  if (initial) { q.value = initial; go(); }
   setTimeout(() => q.focus(), 30);
 }
 
@@ -1015,12 +1126,13 @@ function helpDialog() {
   const d = dialog('使用說明', `<div class="helpdoc">
     <h3>基本操作</h3>
     <p>跟 AutoCAD 一樣：直接用鍵盤打指令縮寫，按 <code>Enter</code> 或 <code>空白鍵</code> 執行；空白鍵在指令列空著時會重複上一個指令。<code>Esc</code> 取消。點滑鼠右鍵等於 Enter。</p>
+    <p><b>介面</b>：上方功能區分「常用、註解、檢視、輸出、說明」頁籤，雙按頁籤或按右側箭頭可縮小功能區。指令列浮在繪圖區下方，打字時會自動建議指令（可打中文搜尋，例如「面積」），↑↓ 選擇、Tab 或 Enter 執行。</p>
     <p><b>滑鼠</b>：滾輪縮放、按住中鍵拖曳平移、雙按中鍵縮放到實際範圍。左鍵點物件可選取；由左往右框選＝完全框住才選（藍色），由右往左＝碰到就選（綠色虛線）。雙按物件開啟特性。</p>
     <p><b>手機 / 平板</b>：單指拖曳平移、兩指縮放、點一下選取。量測時點一下放點，會自動鎖點到端點、中點、交點等。</p>
     <p><b>輸入座標</b>：要求指定點時可打 <code>x,y</code>（絕對座標）、<code>@dx,dy</code>（相對座標）、<code>@距離&lt;角度</code>，或直接打一個數字沿游標方向。</p>
     <h3>量測與單位</h3>
     <p>距離與面積會同時顯示圖面單位，以及換算的公尺、台尺、平方公尺、坪。圖面單位會從圖檔判斷，圖檔沒設定時依圖面大小推測，可在狀態列「單位」修改。</p>
-    <p>F3 物件鎖點、F7 格線、F8 正交。量測結果會以紅色標註留在圖上，可用 U 復原，也會隨匯出圖片 / 列印一起輸出。</p>
+    <p>F3 物件鎖點、F7 格線、F8 正交、F12 動態輸入（游標旁顯示提示、距離與角度）。量測結果會以紅色標註留在圖上，可用 U 復原，也會隨匯出圖片 / 列印一起輸出。</p>
     <h3>中文亂碼</h3>
     <p>舊版 DWG / DXF 常用 Big5。預設「自動」會判斷 Big5 或 UTF-8；如果還是亂碼，在狀態列「編碼」改選後會重新讀取。</p>
     <h3>指令一覽</h3>
