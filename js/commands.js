@@ -436,7 +436,7 @@ def('MKDXF', ['MARKUPDXF'], async () => {
 def('OPTIONS', ['OP', 'PREFERENCES', 'OSNAP', 'OS', 'DS'], async () => optionsDialog(), false);
 def('HELP', ['?', 'H'], async () => helpDialog(), false);
 def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '2026（1.1.0）'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.2.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -1142,7 +1142,7 @@ function setRibbonMin(on, init) {
 function closeDoc() {
   S.D = null; S.file = null; S.sel.clear(); S.markups = []; S.hover = -1;
   A.$('#docTab').hidden = true;
-  A.$('#ttl').textContent = 'CAD 看圖 2026';
+  A.$('#ttl').textContent = 'CAD 看圖';
   document.title = 'CAD 看圖 - DWG / DXF 檢視器';
   A.$('#layoutTabs').innerHTML = '';
   A.$('#layerComboVal').innerHTML = '<span class="muted">（尚未開啟圖檔）</span>';

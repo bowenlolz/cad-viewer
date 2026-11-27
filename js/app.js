@@ -218,7 +218,7 @@ function setDoc(D) {
   S.markups = loadMarkups();
   S.redo = [];
   S.viewStack = [];
-  $('#ttl').innerHTML = `CAD 看圖 2026&nbsp;&nbsp;<b>${esc(D.info.name)}</b>`;
+  $('#ttl').innerHTML = `CAD 看圖&nbsp;&nbsp;<b>${esc(D.info.name)}</b>`;
   $('#docTabName').textContent = D.info.name;
   $('#docTab').hidden = false;
   showStart(false);
@@ -1119,5 +1119,5 @@ if (S.ios) {
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('sw.js').catch(() => { });
 }
-msg('CAD 看圖 2026 已就緒。開啟 DWG / DXF 後直接輸入指令，F1 看說明。');
+msg('CAD 看圖 已就緒。開啟 DWG / DXF 後直接輸入指令，F1 看說明。');
 setPrompt('指令:');
