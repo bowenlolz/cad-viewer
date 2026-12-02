@@ -435,8 +435,13 @@ def('MKDXF', ['MARKUPDXF'], async () => {
 });
 def('OPTIONS', ['OP', 'PREFERENCES', 'OSNAP', 'OS', 'DS'], async () => optionsDialog(), false);
 def('HELP', ['?', 'H'], async () => helpDialog(), false);
+def('DOCS', ['說明網頁', 'MANUAL'], async () => {
+  const url = new URL('docs/', location.href).href;
+  const w = window.open(url, '_blank', 'noopener');
+  if (!w) location.href = url;
+}, false);
 def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '1.2.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.3.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -1367,7 +1372,7 @@ const CMD_DESC = {
   PROPERTIES: '特性選項板', UNITS: '圖面單位', LAYER: '圖層性質管理員', LAYOFF: '關閉物件的圖層', LAYISO: '隔離圖層', LAYUNISO: '取消隔離',
   LAYON: '開啟全部圖層', SELECTALL: '全選', RL: '紅線標註', REVCLOUD: '修訂雲形', MKT: '文字註記', U: '復原標註', REDO: '重做標註',
   MKCLEAR: '清除全部標註', PNGOUT: '匯出 PNG 圖片', PLOT: '列印 / PDF', DXFOUT: 'DWG 轉存 DXF', MKDXF: '匯出標註 DXF', OPTIONS: '選項',
-  HELP: '使用說明', ABOUT: '關於', ABOUTFILE: '圖檔資訊',
+  HELP: '使用說明', DOCS: '完整使用說明網頁', ABOUT: '關於', ABOUTFILE: '圖檔資訊',
 };
 let sugList = [], sugIdx = -1;
 const sugOpen = () => !A.$('#cmdsug').hidden;
@@ -1685,8 +1690,9 @@ function helpDialog() {
     <p>只檢視模型空間；配置（圖紙空間）、3D 實體、OLE 物件、外部參考與影像內容不顯示。字型以系統字型代替 SHX，字寬可能略有差異。圖檔只在本機處理，不會上傳到任何伺服器。</p>
     <h3>安裝成 App</h3>
     <p>iPhone / iPad：用 Safari 開啟，按「分享」→「加入主畫面」。Android / 電腦 Chrome、Edge：網址列的安裝圖示或選單「安裝應用程式」。安裝後沒有網路也能使用。</p>
-  </div>`, `<button class="btn" data-ok>關閉</button>`, { width: 700 });
+  </div>`, `<span class="left"><button class="btn" data-docs>完整說明網頁（含圖解）</button></span><button class="btn" data-ok>關閉</button>`, { width: 700 });
   d.el.querySelector('[data-ok]').onclick = d.close;
+  d.el.querySelector('[data-docs]').onclick = () => { d.close(); runCommand('DOCS'); };
 }
 
 // ---- 匯出 / 列印

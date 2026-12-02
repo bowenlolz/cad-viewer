@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CAD 看圖 使用說明</title>
+<meta name="description" content="CAD 看圖：免安裝的 DWG / DXF 看圖工具使用說明。量長度、點位、樁號、GPS 定位、量測紀錄表。">
+<link rel="icon" href="../icons/icon-192.png">
+<style>
+/*
+VOICE: 工具手冊，直接、可照著做
+IDEA: 工地用的操作手冊——左側目錄、步驟編號、實際畫面截圖
+PICTURE: 每個功能配一張實際操作畫面
+COLOUR: 深藍灰工具色 #1f252e 標題列、白底內文、Autodesk 藍 #0696d7 連結、紅 #e8343a 只用在量測重點
+TYPE: Noto Sans TC 正文 16px，標題 600
+LAYOUT: 左側固定目錄（寬螢幕），手機改為頂部橫向目錄
+*/
+:root{color-scheme:light;--bg:#f6f7f9;--paper:#fff;--ink:#1d232b;--ink2:#4a5562;--line:#e1e5ea;--head:#1f252e;--acc:#0696d7;--red:#e8343a;--code:#eef3f8}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.75 "Noto Sans TC","Microsoft JhengHei","PingFang TC",system-ui,sans-serif;overflow-x:clip}
+a{color:var(--acc)}
+header.top{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:12px;height:56px;padding:0 max(16px,3vw);background:var(--head);color:#fff}
+header.top .logo{width:28px;height:28px;flex:none}
+header.top b{font-size:17px;font-weight:600;white-space:nowrap}
+header.top span{color:#aab4c0;font-size:13px;white-space:nowrap}
+header.top .open{margin-left:auto;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 16px;background:var(--acc);color:#fff;text-decoration:none;border-radius:4px;font-weight:600;font-size:14px;white-space:nowrap}
+header.top .open:hover{background:#2fb2ef}
+.wrap{display:grid;grid-template-columns:240px minmax(0,1fr);gap:40px;max-width:1240px;margin:0 auto;padding:0 max(16px,3vw)}
+nav.toc{position:sticky;top:72px;align-self:start;max-height:calc(100vh - 88px);overflow:auto;padding:24px 0;font-size:14px}
+nav.toc a{display:block;padding:5px 10px;color:var(--ink2);text-decoration:none;border-left:2px solid transparent}
+nav.toc a:hover{color:var(--ink);border-left-color:var(--line)}
+nav.toc a.on{color:var(--acc);border-left-color:var(--acc);font-weight:600}
+nav.toc .sub{padding-left:22px;font-size:13px}
+main{padding:28px 0 80px}
+.hero{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;margin-bottom:12px}
+.hero h1{font-size:clamp(30px,4vw,44px);line-height:1.1;margin:8px 0 8px;font-weight:600;text-wrap:balance}
+.hero p{font-size:17px;color:var(--ink2);margin:0;max-width:62ch}
+.hero .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.chip{padding:3px 12px;background:var(--paper);border:1px solid var(--line);border-radius:20px;font-size:13px;color:var(--ink2);white-space:nowrap}
+.chip.hl{border-color:var(--red);color:var(--red);font-weight:600}
+figure{margin:18px 0 28px}
+figure img{display:block;width:100%;height:auto;border-radius:6px;border:1px solid #cfd6de;box-shadow:0 6px 24px rgba(20,30,45,.12);background:#212830}
+figcaption{font-size:13px;color:var(--ink2);margin-top:8px}
+.duo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.duo.phone{grid-template-columns:repeat(2,minmax(0,260px));justify-content:start}
+section{padding-top:20px;border-top:1px solid var(--line);margin-top:36px}
+h2{font-size:26px;line-height:1.25;margin:0 0 6px;font-weight:600}
+h2 small{font-size:14px;color:var(--ink2);font-weight:400;margin-left:8px}
+h3{font-size:19px;margin:28px 0 6px;font-weight:600}
+p,li{max-width:70ch}
+ol.steps{counter-reset:s;list-style:none;padding:0;margin:12px 0}
+ol.steps>li{counter-increment:s;position:relative;padding-left:40px;margin:10px 0}
+ol.steps>li::before{content:counter(s);position:absolute;left:0;top:2px;width:26px;height:26px;border-radius:50%;background:var(--head);color:#fff;font-size:13px;font-weight:600;display:grid;place-items:center}
+kbd,code{font:14px "Cascadia Mono",Consolas,monospace;background:var(--code);border:1px solid #d5dde6;border-radius:3px;padding:0 5px;white-space:nowrap}
+.btn-name{display:inline-block;padding:0 7px;background:#2b323d;color:#fff;border-radius:3px;font-size:14px;white-space:nowrap}
+.note{background:var(--paper);border:1px solid var(--line);border-left:4px solid var(--acc);padding:10px 16px;border-radius:4px;margin:14px 0;font-size:15px}
+.note.warn{border-left-color:#f5a623}
+.note b{color:var(--ink)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:var(--paper);font-size:15px;margin:12px 0}
+th,td{border:1px solid var(--line);padding:7px 12px;text-align:left;vertical-align:top}
+th{background:#eef1f5;font-weight:600;white-space:nowrap}
+td:first-child{white-space:nowrap}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin:16px 0}
+.card{background:var(--paper);border:1px solid var(--line);border-top:3px solid var(--acc);border-radius:4px;padding:14px 16px}
+.card.red{border-top-color:var(--red)}
+.card b{display:block;font-size:16px;margin-bottom:4px}
+.card span{font-size:14px;color:var(--ink2);line-height:1.6}
+details{background:var(--paper);border:1px solid var(--line);border-radius:4px;padding:10px 16px;margin:8px 0}
+details summary{cursor:pointer;font-weight:600}
+details p{margin:8px 0 2px}
+footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-size:13px;color:var(--ink2)}
+@media (max-width:900px){
+  .wrap{grid-template-columns:minmax(0,1fr);gap:0}
+  nav.toc{position:sticky;top:56px;z-index:9;max-height:none;display:flex;gap:2px;overflow-x:auto;padding:8px 0;background:var(--bg);border-bottom:1px solid var(--line);margin:0 calc(-1*max(16px,3vw));padding-inline:max(16px,3vw)}
+  nav.toc a{flex:none;border-left:0;border-bottom:2px solid transparent;padding:4px 10px;white-space:nowrap}
+  nav.toc a.on{border-bottom-color:var(--acc)}
+  nav.toc .sub{display:none}
+  html{scroll-padding-top:110px}
+}
+@media (max-width:600px){
+  header.top span{display:none}
+  .duo{grid-template-columns:minmax(0,1fr)}
+  .duo.phone{grid-template-columns:repeat(2,minmax(0,1fr))}
+  table{font-size:13px}
+  th,td{padding:5px 8px}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <svg class="logo" viewBox="0 0 32 32"><path d="M3 29 14.5 3h3L29 29h-5.2l-2.7-6.4H10.9L8.2 29z" fill="#e8343a"/><path d="M12.7 18.4h6.6L16 10.6z" fill="#1f252e"/></svg>
+  <b>CAD 看圖</b><span>使用說明</span>
+  <a class="open" href="../">開啟 CAD 看圖 →</a>
+</header>
+
+<div class="wrap">
+<nav class="toc" id="toc">
+  <a href="#start">開始使用</a>
+  <a href="#ui">介面導覽</a>
+  <a href="#length">量長度</a>
+  <a class="sub" href="#mea">量長度</a>
+  <a class="sub" href="#olen">物件長度</a>
+  <a class="sub" href="#plen">沿線長度</a>
+  <a href="#points">點位與點位表</a>
+  <a href="#station">樁號</a>
+  <a href="#gps">我的位置（GPS）</a>
+  <a href="#mlog">量測紀錄表</a>
+  <a href="#query">其他查詢</a>
+  <a href="#layers">圖層與特性</a>
+  <a href="#output">標註、列印與匯出</a>
+  <a href="#control">操作方式</a>
+  <a href="#commands">指令一覽</a>
+  <a href="#faq">常見問題</a>
+  <a href="#limits">限制與隱私</a>
+</nav>
+
+<main>
+<div class="hero">
+  <div>
+    <h1>DWG / DXF 看圖，現場就能量長度、找點位</h1>
+    <p>免安裝的網頁看圖工具，介面跟 AutoCAD 一樣。電腦、iPhone、iPad 都能用，加到主畫面後沒有網路也能開。<b>圖檔只在你的裝置上處理，不會上傳。</b></p>
+    <div class="chips"><span class="chip hl">量長度</span><span class="chip hl">點位</span><span class="chip hl">樁號</span><span class="chip hl">GPS 定位</span><span class="chip">中文不亂碼</span><span class="chip">iPhone / iPad</span><span class="chip">離線使用</span></div>
+  </div>
+  <figure><img src="img/results.jpg" alt="CAD 看圖主畫面：圖上標示量長度、物件長度、沿線長度與點位 P1、P2 的結果" width="1366" height="800">
+  <figcaption>量長度、物件長度、沿線長度與點位的結果都會標在圖上，可以列印或匯出。</figcaption></figure>
+</div>
+
+<section id="start">
+<h2>開始使用</h2>
+<h3>網址</h3>
+<p><a href="https://bowenlolz.github.io/cad-viewer/">https://bowenlolz.github.io/cad-viewer/</a>　用瀏覽器開啟即可，不用安裝任何程式。</p>
+
+<h3>安裝成 App（建議）</h3>
+<div class="scroll"><table>
+<tr><th>裝置</th><th>做法</th></tr>
+<tr><td>iPhone / iPad</td><td>用 <b>Safari</b> 開啟網址 → 按下方「分享」→「加入主畫面」。之後從主畫面的「CAD 看圖」開啟。需要 iOS / iPadOS 15 以上。</td></tr>
+<tr><td>Android</td><td>用 Chrome 開啟 → 右上選單 →「安裝應用程式」或「加到主畫面」。</td></tr>
+<tr><td>電腦</td><td>用 Chrome 或 Edge 開啟 → 網址列右側的安裝圖示 →「安裝」。之後可從開始功能表開啟。</td></tr>
+</table></div>
+<div class="note">安裝後<b>沒有網路也能使用</b>。iPhone 建議一定要「加入主畫面」：只用 Safari 瀏覽器開時，系統可能在一段時間沒使用後清掉「最近使用的圖檔」。</div>
+
+<h3>開啟圖檔</h3>
+<ol class="steps">
+<li>按開始頁的 <span class="btn-name">開啟檔案…</span>，或左上角資料夾圖示、<kbd>Ctrl</kbd>+<kbd>O</kbd>。</li>
+<li>選 DWG 或 DXF 檔。電腦也可以直接把檔案拖到畫面上；iPhone / iPad 可以從「檔案」App 或 iCloud 雲碟選。</li>
+<li>開過的圖會列在開始頁的「最近使用的圖檔」，下次點一下就開，之前畫的標註、點位也會一起還原。</li>
+</ol>
+<figure><img src="img/start.jpg" alt="開始頁：開啟檔案按鈕、最近使用的圖檔清單與快速入門" width="1366" height="800" loading="lazy"><figcaption>開始頁：開啟檔案、最近使用的圖檔（最多 8 個）與快速入門。</figcaption></figure>
+<div class="note">支援 DWG R14～2018 以後的版本與 DXF。中文 Big5、UTF-8 會自動判斷；如果還是有亂碼，到右下角「編碼」改選 Big5 或 UTF-8，會自動重新讀取。</div>
+</section>
+
+<section id="ui">
+<h2>介面導覽</h2>
+<figure><img src="img/main.jpg" alt="主畫面：功能區、快速列、繪圖區、指令列與狀態列" width="1366" height="800" loading="lazy"></figure>
+<div class="scroll"><table>
+<tr><th>位置</th><th>說明</th></tr>
+<tr><td>左上紅色 A</td><td>應用程式功能表：開啟、列印、匯出、圖檔資訊、選項、說明。</td></tr>
+<tr><td>功能區</td><td>分「常用、註解、檢視、輸出、說明」頁籤。<b>常用</b>最前面就是量長度、點位、樁號、我的位置、量測紀錄表。雙按頁籤或按右上箭頭可以縮小功能區（手機預設縮小，點頁籤才展開）。</td></tr>
+<tr><td>右上搜尋框</td><td>輸入文字後按 Enter，尋找圖面上的文字（例如樁號、人孔編號）。</td></tr>
+<tr><td>繪圖區左上快速列</td><td>量長度、物件長度、沿線、點位、點位表、樁號、我的位置、紀錄表、復原。手機上最常用的就是這一排。</td></tr>
+<tr><td>右上 ViewCube 與導覽列</td><td>點 ViewCube 的「上」縮放到全圖；下面一排是平移、實際範圍、縮放視窗、前一個。</td></tr>
+<tr><td>下方指令列</td><td>跟 AutoCAD 一樣可以直接打指令。打字時會自動建議指令，也能打中文找，例如「面積」。</td></tr>
+<tr><td>右下狀態列</td><td>座標、格線、正交、物件鎖點、動態輸入、線寬，以及<b>圖面單位</b>、<b>中文編碼</b>、背景顏色。</td></tr>
+</table></div>
+</section>
+
+<section id="length">
+<h2>量長度 <small>三種方式</small></h2>
+<div class="cards">
+  <div class="card red"><b>量長度</b><span>自己在圖上一點一點量，每一段與合計都標在圖上。</span></div>
+  <div class="card red"><b>物件長度</b><span>點一條管線或聚合線，直接得到整條的實際長度，可以累加。</span></div>
+  <div class="card red"><b>沿線長度</b><span>沿著一條彎曲的線，量兩點（例如兩個人孔）之間的長度。</span></div>
+</div>
+
+<h3 id="mea">量長度（MEA）</h3>
+<ol class="steps">
+<li>按快速列或功能區的 <span class="btn-name">量長度</span>。</li>
+<li>依序點選各點。游標靠近端點、中點、交點、圓心時會自動鎖點（黃色記號）。</li>
+<li>量錯了按 <span class="btn-name">復原上一點</span>（或輸入 <kbd>U</kbd>）。</li>
+<li>按 <span class="btn-name">完成</span>、<kbd>Enter</kbd> 或滑鼠右鍵結束。每段長度與合計會留在圖上，也會記到量測紀錄表。</li>
+</ol>
+<figure><img src="img/mea.jpg" alt="量長度進行中：游標旁顯示這一段長度與合計" width="1366" height="800" loading="lazy"><figcaption>量測中，游標旁會即時顯示這一段的長度與目前合計。</figcaption></figure>
+<div class="note">長度會同時顯示圖面單位、公尺與台尺。如果數字差了 1000 倍，請到右下角確認<b>圖面單位</b>（mm / cm / m）是否正確。</div>
+
+<h3 id="olen">物件長度（OLEN）</h3>
+<ol class="steps">
+<li>按 <span class="btn-name">物件長度</span>。</li>
+<li>點選線、聚合線、弧、圓或雲形線，馬上顯示整條長度（彎曲段以實際弧長計算）。</li>
+<li>繼續點其他物件會自動累加，最後一個標籤會顯示合計與數量。按 <span class="btn-name">完成</span> 結束。</li>
+</ol>
+
+<h3 id="plen">沿線長度（PLEN）</h3>
+<ol class="steps">
+<li>按 <span class="btn-name">沿線長度</span>，先點要沿著量的那條線（例如管線中心線）。</li>
+<li>點起點，再點終點；點的位置不用剛好在線上，會自動投影到線上。</li>
+<li>可以繼續點下一點，分段累計。按 <span class="btn-name">完成</span> 結束。</li>
+</ol>
+<div class="note">沿線長度量的是<b>沿著線的距離</b>，包含彎曲段，不是兩點間的直線距離。曲線誤差約每 40 m 1 mm。</div>
+</section>
+
+<section id="points">
+<h2>點位與點位表</h2>
+<h3>點位（PT）</h3>
+<ol class="steps">
+<li>按 <span class="btn-name">點位</span>，在圖上點選位置（同樣會自動鎖點），依序標成 P1、P2、P3…。</li>
+<li>每個點會顯示 E / N 座標（公尺）。如果圖是 TWD97 座標，指令列也會顯示經緯度。</li>
+<li>按 <span class="btn-name">完成</span> 結束；之後再按點位會接著編號。</li>
+</ol>
+<h3>點位表（PTLIST）</h3>
+<figure><img src="img/ptlist.jpg" alt="點位表：點號、E、N、與前點距離、經緯度與地圖連結" width="1366" height="800" loading="lazy"></figure>
+<ul>
+<li>列出所有點位的 E、N、與前一點的距離；TWD97 圖面另外列出經緯度與 <b>Google 地圖</b>連結，在工地可以直接導航過去。</li>
+<li><span class="btn-name">複製表格</span> 可直接貼到 Excel；<span class="btn-name">匯出 CSV</span> 下載成檔案。</li>
+<li>點一列會縮放到該點；按 × 刪除單一點位。</li>
+<li><b>輸入座標定位</b>：輸入 <code>E,N</code>（公尺，例如 <code>203450.5,2654123.2</code>），畫面會跳到該位置，也可以順便加成點位。</li>
+</ul>
+<div class="note warn">經緯度依 TWD97 TM2（中央經線 121°）換算，適用台灣本島；澎湖、金門、馬祖的圖面不適用。</div>
+</section>
+
+<section id="station">
+<h2>樁號（STA）</h2>
+<ol class="steps">
+<li>按 <span class="btn-name">樁號</span>，點選道路中心線或管線作為基準。</li>
+<li>輸入起點樁號，例如 <code>0K+000</code>、<code>1K+250</code> 或直接打 <code>1250</code>（直接 Enter 為 0K+000）。</li>
+<li>之後點圖上任何位置，就會顯示樁號與左右偏距，例如「<b>0K+195.50　左 3.20 m</b>」，並標在圖上。</li>
+</ol>
+<figure><img src="img/sta.jpg" alt="樁號查詢：點選位置顯示樁號與左右偏距" width="1366" height="800" loading="lazy"></figure>
+<div class="scroll"><table>
+<tr><th>輸入</th><th>功能</th></tr>
+<tr><td><kbd>G</kbd></td><td>跳到樁號：輸入樁號後畫面跳過去，並顯示該點 E / N 座標。</td></tr>
+<tr><td><kbd>R</kbd></td><td>反向：起點改在線的另一端（左右也會對調）。</td></tr>
+<tr><td><kbd>N</kbd></td><td>重新選中心線。</td></tr>
+<tr><td><kbd>U</kbd></td><td>復原上一個樁號標註。</td></tr>
+</table></div>
+<p>同一張圖再按樁號時會沿用上次的中心線與起點樁號。</p>
+</section>
+
+<section id="gps">
+<h2>我的位置（GPS）</h2>
+<ol class="steps">
+<li>開啟 <b>TWD97 座標</b>的圖，按 <span class="btn-name">我的位置</span>。第一次使用時請允許網站存取位置。</li>
+<li>圖上會出現藍點，外圍的圓是 GPS 精度範圍；上方工具條顯示精度與目前 E / N。</li>
+<li><span class="btn-name">記成點位</span>：把目前位置加成點位（會註明 GPS 精度）。<span class="btn-name">跟隨</span>：走動時畫面跟著移動。<span class="btn-name">關閉</span>：停止定位。</li>
+</ol>
+<figure><img src="img/gps.jpg" alt="GPS 我的位置：藍點與精度圓，上方顯示精度與座標" width="1366" height="800" loading="lazy"></figure>
+<div class="note warn">手機 GPS 精度約 <b>3～10 m</b>，適合現場找人孔、管線位置，<b>不能取代測量放樣</b>。圖面不是 TWD97、或圖面單位設錯時會提示無法定位。</div>
+<details><summary>iPhone 按了沒有反應／沒有定位權限？</summary>
+<p>到 iPhone「設定 → 隱私權與安全性 → 定位服務」確認已開啟，並在「Safari 網站」設為「使用 App 期間」。從主畫面開啟的 App 若曾拒絕過，可到「設定 → Safari → 進階 → 網站資料」清除 bowenlolz.github.io 後再試。</p></details>
+</section>
+
+<section id="mlog">
+<h2>量測紀錄表（MLOG）</h2>
+<p>量長度、物件長度、沿線長度、面積、樁號的結果都會自動整理成一張表，最下方有長度與面積合計。</p>
+<figure><img src="img/mlog.jpg" alt="量測紀錄表：類型、長度、面積、坪、說明與合計" width="1366" height="800" loading="lazy"></figure>
+<ul>
+<li><span class="btn-name">複製表格</span> 直接貼到 Excel 計算數量；<span class="btn-name">匯出 CSV</span> 存成檔案。</li>
+<li>點一列縮放到該次量測；按 × 刪除（圖上的標註也會一起刪除）。</li>
+</ul>
+</section>
+
+<section id="query">
+<h2>其他查詢</h2>
+<div class="scroll"><table>
+<tr><th>功能</th><th>指令</th><th>說明</th></tr>
+<tr><td>面積</td><td><code>AA</code></td><td>依序點角點量面積（顯示 m² 與坪），或輸入 O 點選封閉物件。</td></tr>
+<tr><td>距離</td><td><code>DI</code></td><td>兩點距離、角度、X / Y 差值。</td></tr>
+<tr><td>點座標</td><td><code>ID</code></td><td>顯示單點的 X、Y。</td></tr>
+<tr><td>長度統計</td><td><code>TLEN</code></td><td>框選物件，依圖層統計數量、長度、面積，可複製到 Excel。</td></tr>
+<tr><td>圖塊數量</td><td><code>BCOUNT</code></td><td>統計各圖塊（例如人孔、消防栓）數量，點一列可選取並縮放。</td></tr>
+<tr><td>尋找文字</td><td><code>FIND</code></td><td>找圖面文字，點結果縮放過去。右上搜尋框功能相同。</td></tr>
+<tr><td>列示</td><td><code>LI</code></td><td>在指令列列出物件的詳細資料。</td></tr>
+</table></div>
+</section>
+
+<section id="layers">
+<h2>圖層與特性</h2>
+<figure><img src="img/layers.jpg" alt="圖層性質管理員：開關、凍結、顏色、物件數與各圖層長度" width="1366" height="800" loading="lazy"></figure>
+<ul>
+<li><b>圖層性質</b>（<code>LA</code>）：開關、凍結圖層，搜尋圖層名稱；「長度」欄是該圖層線段總長，可用來估管線長度。</li>
+<li>功能區的圖層下拉可快速開關；<code>LAYOFF</code> 點物件關閉其圖層、<code>LAYISO</code> 只留選取物件的圖層、<code>LAYUNISO</code> 還原、<code>LAYON</code> 全部開啟。</li>
+<li><b>特性</b>（<kbd>Ctrl</kbd>+<kbd>1</kbd>、雙按物件、手機長按物件）：顯示圖層、顏色、長度、面積、半徑、文字內容、圖塊屬性等。</li>
+</ul>
+</section>
+
+<section id="output">
+<h2>標註、列印與匯出</h2>
+<ul>
+<li><b>標註</b>（註解頁籤）：紅線 <code>RL</code>、修訂雲形 <code>RC</code>、文字註記 <code>MKT</code>；<code>U</code> 或 <kbd>Ctrl</kbd>+<kbd>Z</kbd> 復原。量測結果與點位也屬於標註。</li>
+<li><b>列印 / 存成 PDF</b>（<kbd>Ctrl</kbd>+<kbd>P</kbd>）：可選目前畫面或整張圖、單色或彩色，在列印視窗選「另存為 PDF」。</li>
+<li><b>匯出圖片</b>：PNG，含標註。</li>
+<li><b>轉存 DXF</b>：把 DWG 轉成 DXF。</li>
+<li><b>匯出標註 DXF</b>：只匯出紅線、量測、點位等標註，<b>座標與原圖相同</b>，可在 AutoCAD 直接插入或貼回原圖（圖層 MARKUP）。</li>
+</ul>
+<div class="note">標註存在這台裝置上，跟著圖檔（檔名＋大小）記住。iPhone / iPad 匯出時會出現分享表單，選「儲存到檔案」或「儲存影像」。</div>
+</section>
+
+<section id="control">
+<h2>操作方式</h2>
+<h3>手機 / 平板</h3>
+<div class="duo phone">
+<figure><img src="img/phone-mea.jpg" alt="iPhone 量長度：下方有完成、復原上一點、取消按鈕" width="780" height="1328" loading="lazy"><figcaption>量測時下方有「完成 / 復原上一點 / 取消」。</figcaption></figure>
+<figure><img src="img/phone-pt.jpg" alt="iPhone 點位：P1 標示 E N 座標" width="780" height="1328" loading="lazy"><figcaption>點位 P1 與座標。</figcaption></figure>
+</div>
+<ul>
+<li>單指拖曳平移、兩指縮放、點一下選取、<b>長按物件</b>看特性。</li>
+<li>量測時點一下放點，會自動鎖點到附近的端點、中點、交點。</li>
+</ul>
+
+<h3>滑鼠</h3>
+<ul>
+<li>滾輪縮放、按住中鍵拖曳平移、<b>雙按中鍵</b>縮放到全圖。</li>
+<li>左鍵點物件選取；由左往右框選＝完全框住才選，由右往左＝碰到就選。<kbd>Shift</kbd>+點選取消選取。</li>
+<li>右鍵＝Enter（結束目前步驟或重複上一個指令）。</li>
+</ul>
+
+<h3>鍵盤與指令列</h3>
+<figure><img src="img/suggest.jpg" alt="指令列自動建議：輸入「面積」列出 AREA 與 TLEN" width="900" height="300" loading="lazy"><figcaption>打字時自動建議指令，可以打英文縮寫或中文。</figcaption></figure>
+<div class="scroll"><table>
+<tr><th>按鍵</th><th>功能</th></tr>
+<tr><td><kbd>Enter</kbd> / <kbd>空白鍵</kbd></td><td>執行指令、結束目前步驟；空著時重複上一個指令</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>取消指令、取消選取</td></tr>
+<tr><td><kbd>↑</kbd> <kbd>↓</kbd> / <kbd>Tab</kbd></td><td>選擇建議指令 / 執行建議指令</td></tr>
+<tr><td><kbd>F1</kbd></td><td>說明</td></tr>
+<tr><td><kbd>F2</kbd></td><td>展開指令歷程</td></tr>
+<tr><td><kbd>F3</kbd> / <kbd>F7</kbd> / <kbd>F8</kbd> / <kbd>F12</kbd></td><td>物件鎖點 / 格線 / 正交 / 動態輸入</td></tr>
+<tr><td><kbd>Ctrl</kbd>+<kbd>O</kbd> / <kbd>P</kbd> / <kbd>1</kbd> / <kbd>Z</kbd></td><td>開啟 / 列印 / 特性 / 復原標註</td></tr>
+</table></div>
+<p><b>輸入座標</b>：要求指定點時可以打 <code>x,y</code>（絕對座標，圖面單位）、<code>@dx,dy</code>（相對）、<code>@距離&lt;角度</code>，或直接打一個數字沿游標方向。</p>
+</section>
+
+<section id="commands">
+<h2>指令一覽</h2>
+<div class="scroll"><table>
+<tr><th>指令</th><th>中文名稱</th><th>說明</th></tr>
+<tr><td><code>MEA</code></td><td>量長度</td><td>連續點選，各段與合計</td></tr>
+<tr><td><code>OLEN</code></td><td>物件長度</td><td>點選物件得到長度，可累加</td></tr>
+<tr><td><code>PLEN</code></td><td>沿線長度</td><td>沿著線量兩點間長度</td></tr>
+<tr><td><code>PT</code></td><td>點位</td><td>標示 P1、P2… 座標</td></tr>
+<tr><td><code>PTLIST</code></td><td>點位表</td><td>Excel / CSV / 地圖 / 座標定位</td></tr>
+<tr><td><code>STA</code></td><td>樁號</td><td>樁號、左右偏距、跳到樁號</td></tr>
+<tr><td><code>GPS</code></td><td>我的位置</td><td>GPS 定位（TWD97 圖面）</td></tr>
+<tr><td><code>MLOG</code></td><td>量測紀錄表</td><td>所有量測整理成表</td></tr>
+<tr><td><code>GOTO</code></td><td>定位</td><td>輸入 E,N 跳到位置</td></tr>
+<tr><td><code>AA</code> / <code>DI</code> / <code>ID</code></td><td>面積 / 距離 / 點座標</td><td></td></tr>
+<tr><td><code>TLEN</code> / <code>BCOUNT</code> / <code>FIND</code> / <code>LI</code></td><td>長度統計 / 圖塊數量 / 尋找 / 列示</td><td></td></tr>
+<tr><td><code>LA</code> / <code>LAYOFF</code> / <code>LAYISO</code> / <code>LAYUNISO</code> / <code>LAYON</code></td><td>圖層</td><td></td></tr>
+<tr><td><code>PR</code></td><td>特性</td><td><kbd>Ctrl</kbd>+<kbd>1</kbd></td></tr>
+<tr><td><code>Z</code> (<code>Z E</code> / <code>Z W</code> / <code>Z P</code>) / <code>P</code></td><td>縮放 / 平移</td><td>實際範圍 / 視窗 / 前一個</td></tr>
+<tr><td><code>RL</code> / <code>RC</code> / <code>MKT</code> / <code>U</code> / <code>MKCLEAR</code></td><td>紅線 / 修訂雲形 / 文字 / 復原 / 清除標註</td><td></td></tr>
+<tr><td><code>PLOT</code> / <code>PNGOUT</code> / <code>DXFOUT</code> / <code>MKDXF</code></td><td>列印 / 匯出圖片 / 轉存 DXF / 標註 DXF</td><td></td></tr>
+<tr><td><code>UN</code> / <code>OP</code> / <code>RE</code></td><td>圖面單位 / 選項 / 重生</td><td></td></tr>
+</table></div>
+</section>
+
+<section id="faq">
+<h2>常見問題</h2>
+<details><summary>中文變成亂碼</summary><p>到右下角「編碼」改選 Big5（舊圖多半是 Big5）或 UTF-8，會自動重新讀取。</p></details>
+<details><summary>量出來的長度差了 1000 倍</summary><p>圖面單位判斷錯了。到右下角單位選單改成正確的 mm / cm / m（只影響換算，不會改到圖）。</p></details>
+<details><summary>iPhone 選檔案時 DWG 是灰色的</summary><p>請確認是從「加入主畫面」的 App 或 Safari 開啟最新版；新版已取消副檔名限制。也可以先把檔案存到「檔案」App 再選。</p></details>
+<details><summary>開大型 DWG 時當掉或很久</summary><p>大圖會花比較久解析（約數秒到十幾秒）。iPhone 記憶體較小，非常大的圖（數十 MB 以上）可能開不起來，建議用 iPad 或電腦。</p></details>
+<details><summary>看不到圖框、圖說</summary><p>目前只顯示模型空間；放在配置（圖紙空間）的圖框不會顯示。</p></details>
+<details><summary>標註、點位不見了</summary><p>標註存在當初那台裝置，跟著檔名與檔案大小記住；換了裝置或檔案內容變動就不會出現。要帶到別台，可用「匯出標註 DXF」。</p></details>
+<details><summary>更新後畫面還是舊的</summary><p>完全關掉 App（或重新整理網頁）再打開一次，就會載入新版。</p></details>
+</section>
+
+<section id="limits">
+<h2>限制與隱私</h2>
+<ul>
+<li><b>隱私</b>：圖檔只在你的瀏覽器裡解析，不會上傳到任何伺服器。GPS 位置也只在裝置上使用。</li>
+<li>只顯示模型空間；配置（圖紙空間）、3D 實體、外部參考、影像內容、OLE 物件不顯示。</li>
+<li>字型以系統字型代替 AutoCAD 的 SHX 字型，字寬可能略有差異。</li>
+<li>經緯度與 GPS 只支援 TWD97 TM2（中央經線 121°）。</li>
+<li>需要較新的瀏覽器：iOS / iPadOS 15 以上的 Safari、近期版本的 Chrome / Edge。</li>
+</ul>
+<p>原始碼：<a href="https://github.com/bowenlolz/cad-viewer">github.com/bowenlolz/cad-viewer</a>（GPL-3.0）。DWG 解析使用 libredwg-web。</p>
+</section>
+
+<footer>CAD 看圖 1.3.0 使用說明　·　<a href="../">開啟 CAD 看圖</a>　·　<a href="https://github.com/bowenlolz/cad-viewer">GitHub</a></footer>
+</main>
+</div>
+
+<script>
+{
+  // 目錄跟著捲動標示目前章節
+  const links = [...document.querySelectorAll('#toc a')];
+  const map = new Map(links.map(a => [a.getAttribute('href').slice(1), a]));
+  const io = new IntersectionObserver((es) => {
+    for (const e of es) if (e.isIntersecting) {
+      const a = map.get(e.target.id); if (!a) continue;
+      links.forEach(x => x.classList.toggle('on', x === a));
+      if (getComputedStyle(document.getElementById('toc')).position === 'sticky' && innerWidth <= 900) a.scrollIntoView({ block: 'nearest', inline: 'center' });
+    }
+  }, { rootMargin: '-20% 0px -70% 0px' });
+  for (const id of map.keys()) { const el = document.getElementById(id); if (el) io.observe(el); }
+}
+</script>
+</body>
+</html>

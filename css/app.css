@@ -159,7 +159,7 @@ body.rib-min.rib-pop #ribbon { display: block; position: absolute; left: 0; righ
 .st-ios { margin-top: 18px; padding: 10px 12px; border: 1px solid #3a4453; border-left: 3px solid #f5a623; background: rgba(255,255,255,.04); font-size: 12.5px; line-height: 1.6; color: var(--tx2); }
 .st-ios b { display: block; color: #fff; margin-bottom: 2px; }
 .st-ios svg { vertical-align: -2px; margin: 0 2px; }
-.st-link { margin-top: 14px; display: inline-block; background: none; border: 0; color: var(--acc2); padding: 0; font-size: 13px; text-decoration: underline; cursor: pointer; }
+.st-link { margin-top: 14px; display: inline-block; background: none; color: var(--acc2) !important; border: 0; color: var(--acc2); padding: 0; font-size: 13px; text-decoration: underline; cursor: pointer; }
 .st-right { flex: 1 1 420px; min-width: 0; }
 .st-right h2 { font-size: 15px; font-weight: 600; color: var(--tx2); margin: 6px 0 14px; letter-spacing: .03em; }
 .st-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }

@@ -1,6 +1,15 @@
 # CAD 看圖（DWG / DXF 檢視器）
 
-參考 AutoCAD 2026 介面的網頁看圖工具（深色主題、功能區、浮動指令列）。免安裝，用瀏覽器開啟就能看 DWG / DXF，**圖檔只在自己的裝置上處理，不會上傳**。電腦、平板、手機都能用，加到主畫面後沒有網路也能開。
+免安裝的網頁看圖工具，介面跟 AutoCAD 一樣，**現場就能量長度、找點位**。電腦、iPhone、iPad 都能用，加到主畫面後沒有網路也能開。**圖檔只在自己的裝置上處理，不會上傳。**
+
+- **開啟工具：** https://bowenlolz.github.io/cad-viewer/
+- **使用說明（含圖解）：** https://bowenlolz.github.io/cad-viewer/docs/
+
+![量長度、物件長度、沿線長度與點位的結果](docs/img/results.jpg)
+
+| 量長度 / 點位表 | 樁號 | 手機 |
+|---|---|---|
+| ![點位表](docs/img/ptlist.jpg) | ![樁號](docs/img/sta.jpg) | ![iPhone 量長度](docs/img/phone-mea.jpg) |
 
 ## 主要功能：量長度與點位
 
