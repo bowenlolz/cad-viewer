@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>CAD 看圖 - DWG / DXF 檢視器</title>
 <meta name="description" content="免安裝的 DWG / DXF 看圖工具，AutoCAD 經典介面，圖檔只在裝置上處理不上傳。">
 <meta name="theme-color" content="#1f252e">
@@ -84,6 +84,7 @@
       <button class="mlabel appbtn" title="應用程式功能表"><svg><use href="#i-logo"/></svg></button>
       <div class="drop app-drop">
         <button data-cmd="OPEN"><svg><use href="#i-open"/></svg>開啟<kbd>Ctrl+O</kbd></button>
+        <button data-cmd="SAMPLE"><svg><use href="#i-new"/></svg>載入範例圖檔</button>
         <button data-cmd="PLOT"><svg><use href="#i-print"/></svg>列印 / 存成 PDF<kbd>Ctrl+P</kbd></button>
         <button data-cmd="PNGOUT"><svg><use href="#i-png"/></svg>匯出圖片 PNG</button>
         <button data-cmd="DXFOUT"><svg><use href="#i-dxf"/></svg>轉存 DXF</button>
@@ -118,6 +119,8 @@
   </nav>
 
   <div id="ribbon">
+    <button class="rscroll rscroll-l" id="ribScrollL" title="向左捲動功能區" aria-label="向左捲動功能區" hidden>‹</button>
+    <button class="rscroll rscroll-r" id="ribScrollR" title="向右捲動功能區" aria-label="向右捲動功能區" hidden>›</button>
     <div class="rpanels on" data-rp="home">
       <section class="rpanel main"><div class="rbody">
         <button class="rb lg" data-cmd="MEA"><svg><use href="#i-mea"/></svg><span>量長度</span></button>
@@ -164,7 +167,7 @@
             <button class="rb ic" data-cmd="LAYON" title="開啟全部圖層 (LAYON)"><svg><use href="#i-layers"/></svg></button>
           </div>
         </div></div><div class="rtitle">圖層</div></section>
-      <section class="rpanel"><div class="rbody">
+      <section class="rpanel rpanel-props"><div class="rbody">
         <button class="rb lg" data-cmd="PROPERTIES"><svg><use href="#i-props"/></svg><span>特性</span></button>
         <div class="rcol wide">
           <div class="combo ro" title="顏色"><span class="cval" id="pcColor"><i class="sw"></i>ByLayer</span><span class="carrow">▾</span></div>
@@ -216,7 +219,7 @@
         <div class="rcol">
           <button class="rb sm" data-cmd="THEME blue" data-theme="blue"><i class="tsw" style="background:#0d3b7a"></i><span>工程藍晒</span></button>
         </div></div><div class="rtitle">背景</div></section>
-      <section class="rpanel"><div class="rbody">
+      <section class="rpanel rpanel-props"><div class="rbody">
         <button class="rb lg" data-cmd="PROPERTIES"><svg><use href="#i-props"/></svg><span>特性</span></button>
         <button class="rb lg" data-cmd="LAYER"><svg><use href="#i-layers"/></svg><span>圖層性質</span></button>
         <button class="rb lg" data-cmd="OPTIONS"><svg><use href="#i-opts"/></svg><span>選項</span></button>
@@ -299,6 +302,7 @@
           <div class="st-left">
             <div class="st-brand"><svg><use href="#i-logo"/></svg><div><b>CAD 看圖</b><span>DWG / DXF 檢視器</span></div></div>
             <button class="st-open" data-cmd="OPEN"><svg><use href="#i-open"/></svg>開啟檔案…</button>
+            <button class="st-sample" data-cmd="SAMPLE"><svg><use href="#i-new"/></svg>載入範例圖檔（道路管線 TWD97）</button>
             <p class="st-note">DWG / DXF，圖檔只在這台裝置上處理，不會上傳。<br>也可以直接把檔案拖曳到這裡。</p>
             <h3 class="st-h">最近使用的圖檔</h3>
             <div id="recentList"></div>
@@ -344,11 +348,31 @@
     <i class="ssep"></i>
     <label class="ssel" title="圖面單位（量測換算用）">
       <select id="unitSel"><option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option><option value="in">in</option><option value="ft">ft</option></select></label>
-    <label class="ssel" title="中文編碼（變更後重新讀取）">
+    <label class="ssel enc-sel" title="中文編碼（變更後重新讀取）">
       <select id="encSel"><option value="auto">編碼 自動</option><option value="big5">Big5</option><option value="utf-8">UTF-8</option><option value="gbk">GBK</option><option value="none">不轉換</option></select></label>
     <label class="ssel" title="背景">
       <select id="themeSel"><option value="gray">深色</option><option value="dark">黑底</option><option value="light">白底</option><option value="blue">藍晒</option></select></label>
+    <button id="mobSetBtn" class="mob-set" title="更多顯示與編碼設定" aria-expanded="false"><svg><use href="#i-opts"/></svg><span>設定</span></button>
   </footer>
+</div>
+
+<div id="mobPop" hidden>
+  <div class="mp-head"><span>顯示與工具設定</span><button class="xbtn" id="mobPopClose" title="關閉">×</button></div>
+  <div class="mp-grid">
+    <button class="mp-tog" data-mtog="grid"><svg><use href="#i-grid"/></svg>格線</button>
+    <button class="mp-tog" data-mtog="ortho"><svg><use href="#i-ortho"/></svg>正交</button>
+    <button class="mp-tog" data-mtog="osnap"><svg><use href="#i-osnap"/></svg>物件鎖點</button>
+    <button class="mp-tog" data-mtog="lwt"><svg><use href="#i-lwt"/></svg>顯示線寬</button>
+    <button class="mp-tog" data-mtog="autoContrast"><svg><use href="#i-theme"/></svg>自動對比</button>
+  </div>
+  <label class="mp-row"><span>中文編碼</span>
+    <select id="mobEncSel"><option value="auto">自動判斷</option><option value="big5">Big5</option><option value="utf-8">UTF-8</option><option value="gbk">GBK</option><option value="none">不轉換</option></select>
+  </label>
+  <div class="mp-acts">
+    <button class="btn" data-cmd="LAYER">圖層性質</button>
+    <button class="btn" data-cmd="FIND">尋找文字</button>
+    <button class="btn" data-cmd="OPTIONS">更多選項</button>
+  </div>
 </div>
 
 <div id="dlgs"></div>

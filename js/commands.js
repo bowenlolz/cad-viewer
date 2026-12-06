@@ -3,7 +3,7 @@ import {
   S, settings, saveSettings, THEMES, msg, setPrompt, fmt, fmtN, lenText, areaText, lenShort, areaShort, wx, wy, UNIT_M,
   openFile, loadBuffer, callWorker, loading, toScreen, toWorld, zoomTo, zoomExtents, pushView, zoomPrev,
   requestRender, renderTo, theme, layerHidden, drawOverlay, drawMarkups, addMarkup, saveMarkups, curWorld,
-  pickEnt, entsInRect, findSnap, updateSelectionUI, refreshLayerUI, setLayer, renderPalette, typeName, entRows,
+  pickEnt, entsInRect, entVisible, findSnap, updateSelectionUI, refreshLayerUI, setLayer, renderPalette, typeName, entRows,
   esc, setPendingProbe, layerRowHTML, bulgeArc, showStart,
   toM, fmtE, tm2ToLatLon, isTWD97, pickPrimOfEnt, latLonToTM2, recentOpen, recentDelete, renderRecent,
 } from './app.js';
@@ -142,6 +142,21 @@ function markToolbar(name, on) {
 
 // ---------------------------------------------------------------- 檔案
 def('OPEN', ['OP0', 'O'], async () => { A.$('#fileIn').click(); }, false);
+def('SAMPLE', ['範例', 'DEMO'], async () => {
+  loading(true, '載入範例圖檔…');
+  try {
+    const res = await fetch('samples/road-pipeline-twd97.dxf');
+    if (!res.ok) throw new Error('找不到範例圖檔（HTTP ' + res.status + '）');
+    const buf = await res.arrayBuffer();
+    S.file = { name: '道路管線範例_TWD97.dxf', size: buf.byteLength, buf };
+    await loadBuffer(false);
+    msg('範例圖檔為台灣 TWD97 座標，可試試「量長度」「樁號」「點位」「圖塊統計」或切換「白底」背景。');
+  } catch (err) {
+    msg('無法載入範例圖檔：' + (err?.message || err), 'err');
+  } finally {
+    loading(false);
+  }
+}, false);
 def('ABOUTFILE', ['FILEINFO'], async () => {
   const D = S.D, i = D.info;
   infoDialog('圖檔資訊', [
@@ -297,8 +312,14 @@ def('LIST', ['LI', 'LS'], async () => {
   A.$('#cmdhist').classList.add('tall');
 });
 def('TLEN', ['LENSUM', 'TOTALLENGTH'], async () => {
-  const sel = await getSelection('選取要統計的物件（可用框選），按 Enter 完成:');
-  if (!sel || !sel.length) return;
+  let sel = await getSelection('選取要統計的物件（可用框選），直接按 Enter 統計全部可見物件:');
+  if (!sel || !sel.length) {
+    const D = S.D;
+    sel = [];
+    for (let e = 0; e < D.ents.length; e++) if (isFinite(D.entBB[4 * e]) && entVisible(e)) sel.push(e);
+    if (!sel.length) { msg('目前沒有可見的物件可統計。'); return; }
+    msg('未選取物件，已統計全部可見物件。');
+  }
   statsDialog(sel);
 });
 def('BCOUNT', ['COUNT', 'BC'], async () => blockCountDialog());
@@ -441,7 +462,7 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   if (!w) location.href = url;
 }, false);
 def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '1.3.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.3.2'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -928,7 +949,9 @@ function updateActBar() {
   const bar = A.$('#actbar'); if (!bar) return;
   if (!pending || pending.kind === 'string') { bar.hidden = true; return; }
   const kws = pending.opts.keywords || [];
-  bar.querySelector('[data-act="undo"]').hidden = !kws.includes('U');
+  const undoBtn = bar.querySelector('[data-act="undo"]');
+  undoBtn.hidden = !kws.includes('U');
+  if (undoBtn.lastChild) undoBtn.lastChild.textContent = pending.kind === 'select' ? '復原上一步' : '復原上一點';
   bar.hidden = false;
 }
 
@@ -1217,15 +1240,18 @@ function bindKeys() {
 }
 function toggle(name) {
   settings[name] = !settings[name]; saveSettings(); applySettingsUI();
-  const names = { osnap: '物件鎖點', grid: '格線', ortho: '正交', lwt: '線寬', dyn: '動態輸入' };
+  const names = { osnap: '物件鎖點', grid: '格線', ortho: '正交', lwt: '線寬', dyn: '動態輸入', autoContrast: '自動對比補償' };
   msg(`<${names[name]} ${settings[name] ? '開' : '關'}>`);
   requestRender();
 }
 function applySettingsUI() {
   for (const b of A.$$('.stog[data-tog]')) b.classList.toggle('on', !!settings[b.dataset.tog]);
+  for (const b of A.$$('.mp-tog[data-mtog]')) b.classList.toggle('on', !!settings[b.dataset.mtog]);
   A.$('#themeSel').value = settings.theme;
   A.$('#encSel').value = settings.encoding;
+  const me = A.$('#mobEncSel'); if (me) me.value = settings.encoding;
   A.viewEl.style.background = THEMES[settings.theme].bg;
+  A.viewEl.classList.toggle('canvas-light', settings.theme === 'light');
   for (const b of A.$$('[data-theme]')) b.classList.toggle('on', b.dataset.theme === settings.theme);
 }
 
@@ -1257,9 +1283,33 @@ function bindUI() {
     if (!e.target.closest('.menu')) for (const m of A.$$('.menu.open')) m.classList.remove('open');
     if (!e.target.closest('#ribbon, #ribtabs')) document.body.classList.remove('rib-pop');
     if (!e.target.closest('#layerCombo')) A.$('#layerCombo').classList.remove('open');
+    if (!e.target.closest('#mobPop, #mobSetBtn')) setMobPop(false);
   });
   // 功能區
   const ribPos = () => { const r = A.$('#ribtabs').getBoundingClientRect(); A.$('#ribbon').style.top = r.bottom + 'px'; };
+  const updateRibScroll = () => {
+    const p = A.$('.rpanels.on');
+    const bl = A.$('#ribScrollL'), br = A.$('#ribScrollR');
+    if (!p || !bl || !br) return;
+    const over = p.scrollWidth > p.clientWidth + 2;
+    bl.hidden = !over || p.scrollLeft <= 2;
+    br.hidden = !over || p.scrollLeft + p.clientWidth >= p.scrollWidth - 2;
+  };
+  const updateQuickScroll = () => {
+    const qb = A.$('#quickbar'); if (!qb) return;
+    const over = qb.scrollWidth > qb.clientWidth + 2;
+    qb.classList.toggle('can-scroll-l', over && qb.scrollLeft > 4);
+    qb.classList.toggle('can-scroll-r', over && qb.scrollLeft + qb.clientWidth < qb.scrollWidth - 4);
+  };
+  for (const p of A.$$('.rpanels')) p.addEventListener('scroll', updateRibScroll, { passive: true });
+  A.$('#ribScrollL')?.addEventListener('click', () => { A.$('.rpanels.on')?.scrollBy({ left: -240, behavior: 'smooth' }); });
+  A.$('#ribScrollR')?.addEventListener('click', () => { A.$('.rpanels.on')?.scrollBy({ left: 240, behavior: 'smooth' }); });
+  A.$('#ribbon')?.addEventListener('wheel', (e) => {
+    const p = A.$('.rpanels.on');
+    if (!p || p.scrollWidth <= p.clientWidth + 2) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); p.scrollLeft += e.deltaY; }
+  }, { passive: false });
+  A.$('#quickbar')?.addEventListener('scroll', updateQuickScroll, { passive: true });
   for (const t of A.$$('.rtab')) {
     t.addEventListener('click', () => {
       const wasOn = t.classList.contains('on');
@@ -1269,11 +1319,13 @@ function bindUI() {
         const pop = !(wasOn && document.body.classList.contains('rib-pop'));
         document.body.classList.toggle('rib-pop', pop); ribPos();
       }
+      requestAnimationFrame(updateRibScroll);
     });
     t.addEventListener('dblclick', () => setRibbonMin(!document.body.classList.contains('rib-min')));
   }
   A.$('#ribMin').addEventListener('click', () => setRibbonMin(!document.body.classList.contains('rib-min')));
   setRibbonMin(matchMedia('(max-width: 700px)').matches || !!A.store.get('ribMin', false), true);
+  requestAnimationFrame(() => { updateRibScroll(); updateQuickScroll(); });
   // 檔案頁籤
   A.$('[data-ft="start"]').addEventListener('click', () => showStart(true));
   A.$('#docTab').addEventListener('click', (e) => { if (e.target.closest('#docClose')) return; showStart(false); });
@@ -1320,10 +1372,22 @@ GPS ±${Math.round(S.gps.acc)} m`, gps: S.gps.acc });
     if (e.target.closest('.cdrop')) return;
     combo.classList.toggle('open');
   });
-  // 狀態列
+  // 狀態列 & 手機設定面板
+  const setMobPop = (on) => {
+    const pop = A.$('#mobPop'), btn = A.$('#mobSetBtn');
+    if (!pop || !btn) return;
+    pop.hidden = !on;
+    btn.classList.toggle('on', on);
+    btn.setAttribute('aria-expanded', String(on));
+  };
+  A.$('#mobSetBtn')?.addEventListener('click', (e) => { e.stopPropagation(); setMobPop(A.$('#mobPop').hidden); });
+  A.$('#mobPopClose')?.addEventListener('click', () => setMobPop(false));
+  for (const b of A.$$('.mp-tog[data-mtog]')) b.addEventListener('click', () => toggle(b.dataset.mtog));
+  A.$('#mobEncSel')?.addEventListener('change', (e) => { settings.encoding = e.target.value; saveSettings(); applySettingsUI(); if (S.file) loadBuffer(false); });
+  A.$('#mobPop')?.addEventListener('click', (e) => { if (e.target.closest('[data-cmd]')) setMobPop(false); });
   for (const b of A.$$('.stog[data-tog]')) b.addEventListener('click', () => toggle(b.dataset.tog));
   A.$('#unitSel').addEventListener('change', (e) => setUnits(e.target.value));
-  A.$('#encSel').addEventListener('change', (e) => { settings.encoding = e.target.value; saveSettings(); if (S.file) loadBuffer(); });
+  A.$('#encSel').addEventListener('change', (e) => { settings.encoding = e.target.value; saveSettings(); applySettingsUI(); if (S.file) loadBuffer(false); });
   A.$('#themeSel').addEventListener('change', (e) => { settings.theme = e.target.value; saveSettings(); applySettingsUI(); requestRender(); });
   // 選項板
   A.$('[data-close-palette]').addEventListener('click', () => showPalette(false));
@@ -1340,7 +1404,10 @@ GPS ±${Math.round(S.gps.acc)} m`, gps: S.gps.acc });
   A.$('#tabs').addEventListener('click', (e) => { if (e.target.closest('[data-layout]')) msg('目前只支援模型空間檢視；配置（圖紙空間）請在 AutoCAD 中開啟。'); });
   document.addEventListener('layerschanged', () => { if (layerDlg) layerDlg.refresh(); });
   if (S.touch) A.viewEl.classList.add('touch');
-  window.addEventListener('resize', () => { if (document.body.classList.contains('rib-pop')) closeMenus(); });
+  window.addEventListener('resize', () => {
+    if (document.body.classList.contains('rib-pop')) closeMenus();
+    updateRibScroll(); updateQuickScroll();
+  });
 }
 function closeMenus() { for (const m of A.$$('.menu.open')) m.classList.remove('open'); document.body.classList.remove('rib-pop'); }
 function setRibbonMin(on, init) {
@@ -1365,7 +1432,7 @@ function closeDoc() {
 
 // ---- 指令自動完成
 const CMD_DESC = {
-  OPEN: '開啟圖檔', ZOOM: '縮放（E 實際範圍 / W 視窗 / P 前一個）', PAN: '即時平移', REGEN: '重生', THEME: '背景顏色',
+  OPEN: '開啟圖檔', SAMPLE: '載入範例圖檔（道路管線 TWD97）', ZOOM: '縮放（E 實際範圍 / W 視窗 / P 前一個）', PAN: '即時平移', REGEN: '重生', THEME: '背景顏色',
   MEA: '量長度（連續點選，顯示各段與合計）', OLEN: '物件長度（點選線、聚合線、弧，可累加）', PLEN: '沿線長度（沿著管線量兩點間長度）', PT: '點位（標示 P1、P2… 座標）', PTLIST: '點位表（複製到 Excel、CSV、定位）', GOTO: '輸入座標定位',
   STA: '樁號查詢（中心線樁號、左右偏距、跳到樁號）', GPS: '我的位置（GPS 定位，TWD97 圖面）', MLOG: '量測紀錄表（複製 Excel / CSV）',
   DIST: '量距離', AREA: '量面積', ID: '點位座標', LIST: '列示物件資料', TLEN: '長度 / 面積統計', BCOUNT: '圖塊數量統計', FIND: '尋找文字',
@@ -1431,8 +1498,11 @@ function dialog(title, bodyHTML, footHTML = '', opts = {}) {
   if (opts.width) d.style.width = `min(${opts.width}px, calc(100vw - 8px))`;
   const place = () => {
     const r = d.getBoundingClientRect();
+    const vr = A.viewEl ? A.viewEl.getBoundingClientRect() : { top: 0, height: innerHeight };
     d.style.left = Math.max(4, (innerWidth - r.width) / 2) + 'px';
-    d.style.top = Math.max(4, Math.min((innerHeight - r.height) / 2, 80)) + 'px';
+    const topMin = Math.max(4, vr.top + 8);
+    const centered = vr.top + (vr.height - r.height) / 2;
+    d.style.top = Math.max(4, Math.min(Math.max(topMin, centered), innerHeight - r.height - 8)) + 'px';
   };
   place();
   const close = () => { d.remove(); const i = dlgStack.indexOf(api); if (i >= 0) dlgStack.splice(i, 1); opts.onClose && opts.onClose(); };
@@ -1639,14 +1709,16 @@ function optionsDialog() {
       <label class="row">十字游標大小 <input type="number" id="opCross" min="1" max="100" value="${settings.crosshair}" style="width:64px"> %（100 = 全螢幕）</label>
       <label class="row">文字大小微調 <input type="number" id="opText" min="0.5" max="2" step="0.05" value="${settings.textScale}" style="width:64px"> 倍</label>
       <label class="row"><input type="checkbox" id="opWheel" ${settings.wheelInvert ? 'checked' : ''}> 反轉滾輪縮放方向</label>
-    </fieldset>`, `<button class="btn" data-ok>確定</button>`, { width: 420 });
+      <label class="row"><input type="checkbox" id="opContrast" ${settings.autoContrast ? 'checked' : ''}> 自動調整圖元對比（白底加深黃／淺色、深底提亮深藍）</label>
+    </fieldset>`, `<button class="btn" data-ok>確定</button>`, { width: 440 });
   d.el.querySelector('[data-ok]').onclick = () => {
     for (const c of d.el.querySelectorAll('[data-os]')) M[c.dataset.os] = c.checked;
     settings.crosshair = Math.max(1, Math.min(100, +d.el.querySelector('#opCross').value || 5));
     const ts = Math.max(0.5, Math.min(2, +d.el.querySelector('#opText').value || 1));
     if (ts !== settings.textScale) { settings.textScale = ts; if (S.D) for (const t of S.D.texts) t.lay = null; }
     settings.wheelInvert = d.el.querySelector('#opWheel').checked;
-    saveSettings(); requestRender(); d.close();
+    settings.autoContrast = d.el.querySelector('#opContrast').checked;
+    saveSettings(); applySettingsUI(); requestRender(); d.close();
   };
 }
 
@@ -1759,10 +1831,11 @@ function renderImage(range, color, withMk, lwt, res) {
   return c;
 }
 function printCanvas(canvas, ori) {
+  const isLand = canvas.width >= canvas.height;
   const url = canvas.toDataURL('image/png');
   canvas.width = canvas.height = 0;
   const area = A.$('#printArea');
-  const o = ori === 'auto' ? (canvas.width >= canvas.height ? 'landscape' : 'portrait') : ori;
+  const o = ori === 'auto' ? (isLand ? 'landscape' : 'portrait') : ori;
   area.innerHTML = `<style>@page{size:${o};margin:8mm}</style><img src="${url}" alt="列印">`;
   const img = area.querySelector('img');
   const go = () => {

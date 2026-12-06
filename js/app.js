@@ -13,7 +13,7 @@ const store = {
 };
 export const settings = Object.assign({ v: 2,
   theme: 'gray', crosshair: 5, dyn: true, osnapModes: { end: true, mid: true, cen: true, qua: false, int: true, nod: true, ins: true, nea: false },
-  grid: false, ortho: false, osnap: true, lwt: false, encoding: 'auto', wheelInvert: false, textScale: 1,
+  grid: false, ortho: false, osnap: true, lwt: false, encoding: 'auto', wheelInvert: false, textScale: 1, autoContrast: true,
 }, (() => { const o = store.get('settings', {}); if (o.v !== 2) { delete o.theme; o.v = 2; } return o; })());
 export function saveSettings() { store.set('settings', settings); }
 
@@ -137,7 +137,7 @@ export async function openFile(file) {
   S.file = { name: file.name, size: file.size, buf };
   await loadBuffer();
 }
-export async function loadBuffer() {
+export async function loadBuffer(saveRecent = true) {
   const f = S.file;
   if (!f) return;
   loading(true, '讀取檔案…');
@@ -146,7 +146,7 @@ export async function loadBuffer() {
     const copy = f.buf.slice(0);
     const m = await callWorker({ type: 'open', buf: copy, name: f.name, encoding: settings.encoding }, [copy]);
     setDoc(m.res);
-    recentSave(f);
+    if (saveRecent) recentSave(f);
     const D = S.D;
     const sec = ((performance.now() - t0) / 1000).toFixed(1);
     msg(`已開啟 ${f.name}（${(f.size / 1048576).toFixed(2)} MB，${D.ents.length.toLocaleString()} 個物件，${D.layers.length} 個圖層，${sec} 秒）`, 'res');
@@ -314,17 +314,30 @@ export function showStart(on) {
 export const toScreen = (x, y, v = S.view, W = S.W, H = S.H) => [(x - v.cx) * v.s + W / 2, H / 2 - (y - v.cy) * v.s];
 export const toWorld = (sx, sy, v = S.view, W = S.W, H = S.H) => [(sx - W / 2) / v.s + v.cx, (H / 2 - sy) / v.s + v.cy];
 
-export function zoomTo(b, push = true, pad = 1.06) {
+export function zoomTo(b, push = true, pad = 1.06, safe = false) {
   if (!b || !isFinite(b[0])) return;
   if (push) pushView();
+  const W = S.W || 800, H = S.H || 600;
   const w = Math.max(b[2] - b[0], 1e-9), h = Math.max(b[3] - b[1], 1e-9);
-  S.view.cx = (b[0] + b[2]) / 2; S.view.cy = (b[1] + b[3]) / 2;
-  S.view.s = Math.min((S.W || 800) / (w * pad), (S.H || 600) / (h * pad));
-  if (!isFinite(S.view.s) || S.view.s <= 0) S.view.s = 1;
-  if (b[2] - b[0] < 1e-9 && b[3] - b[1] < 1e-9) S.view.s = 1;
+  const bCx = (b[0] + b[2]) / 2, bCy = (b[1] + b[3]) / 2;
+  let pl = 0, pr = 0, pt = 0, pb = 0;
+  if (safe) {
+    if (W <= 700) { pl = 16; pr = 52; pt = 72; pb = 76; }
+    else { pl = 32; pr = 114; pt = 88; pb = 84; }
+    if (pl + pr > W * 0.45) { const f = (W * 0.45) / (pl + pr); pl *= f; pr *= f; }
+    if (pt + pb > H * 0.45) { const f = (H * 0.45) / (pt + pb); pt *= f; pb *= f; }
+  }
+  const availW = Math.max(1, W - pl - pr), availH = Math.max(1, H - pt - pb);
+  let s = Math.min(availW / (w * pad), availH / (h * pad));
+  if (!isFinite(s) || s <= 0) s = 1;
+  if (b[2] - b[0] < 1e-9 && b[3] - b[1] < 1e-9) s = 1;
+  S.view.s = s;
+  const scx = (pl + W - pr) / 2, scy = (pt + H - pb) / 2;
+  S.view.cx = bCx - (scx - W / 2) / s;
+  S.view.cy = bCy + (scy - H / 2) / s;
   requestRender();
 }
-export function zoomExtents(push = true) { if (S.D) zoomTo(S.D.ext, push); }
+export function zoomExtents(push = true) { if (S.D) zoomTo(S.D.ext, push, 1.06, true); }
 export function pushView() { S.viewStack.push({ ...S.view }); if (S.viewStack.length > 50) S.viewStack.shift(); }
 export function zoomPrev() { const v = S.viewStack.pop(); if (v) { Object.assign(S.view, v); requestRender(); return true; } return false; }
 
@@ -339,13 +352,66 @@ export function theme() { return THEMES[settings.theme] || THEMES.dark; }
 export function layerHidden(li) { const L = S.D.layers[li]; return !L || L.off || L.frozen; }
 
 const colorCache = new Map();
+function relLum(r, g, b) {
+  const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0, s = 0, l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h /= 6;
+  }
+  return [h, s, l];
+}
+function hslToRgb(h, s, l) {
+  if (s === 0) { const v = Math.round(l * 255); return [v, v, v]; }
+  const hue2rgb = (p, q, t) => {
+    if (t < 0) t += 1; if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+  return [
+    Math.round(Math.max(0, Math.min(255, hue2rgb(p, q, h + 1 / 3) * 255))),
+    Math.round(Math.max(0, Math.min(255, hue2rgb(p, q, h) * 255))),
+    Math.round(Math.max(0, Math.min(255, hue2rgb(p, q, h - 1 / 3) * 255))),
+  ];
+}
+function adjustContrast(c, isLight) {
+  if (!isLight && c === 0) return '#c8d2df';
+  let r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+  let lum = relLum(r, g, b);
+  if (isLight && lum > 0.36) {
+    let [h, s, l] = rgbToHsl(r, g, b);
+    for (let i = 0; i < 14 && lum > 0.24; i++) { l *= 0.85; [r, g, b] = hslToRgb(h, s, l); lum = relLum(r, g, b); }
+  } else if (!isLight && lum < 0.14) {
+    let [h, s, l] = rgbToHsl(r, g, b);
+    for (let i = 0; i < 14 && lum < 0.21; i++) { l += (0.86 - l) * 0.2; [r, g, b] = hslToRgb(h, s, l); lum = relLum(r, g, b); }
+  }
+  return '#' + ((r << 16) | (g << 8) | b).toString(16).padStart(6, '0');
+}
 function cssColor(c, T) {
   if (T.mono) return c === -1 ? T.bg : T.mono;
   if (c === -7) return T.fg;
   if (c === -1) return T.bg;
   if (T.bg === '#ffffff' && c === 0xffffff) return '#000000';
-  let s = colorCache.get(c);
-  if (!s) { s = '#' + (c >>> 0 & 0xffffff).toString(16).padStart(6, '0'); colorCache.set(c, s); }
+  const isLight = T.bg === '#ffffff';
+  const auto = !!settings.autoContrast && (isLight || T.bg === '#000000' || T.bg === '#212830');
+  const key = (auto ? (isLight ? 'L:' : 'D:') : 'R:') + c;
+  let s = colorCache.get(key);
+  if (!s) {
+    s = auto ? adjustContrast(c >>> 0 & 0xffffff, isLight) : '#' + (c >>> 0 & 0xffffff).toString(16).padStart(6, '0');
+    colorCache.set(key, s);
+  }
   return s;
 }
 const lwPx = (lw, on) => { if (!on) return 1; const v = lw < 0 ? 25 : lw; return v <= 25 ? 1 : Math.max(1, v / 100 * 3.78); };
@@ -748,7 +814,14 @@ function drawGps(c) {
   c.restore();
 }
 function drawUCS(c, H, T) {
-  const x = 14, y = H - 14, L = 34;
+  const x = 14, L = S.W <= 700 ? 28 : 34;
+  let y = H - 14;
+  const cw = $('#cmdwin');
+  if (cw && !cw.hidden) {
+    const vr = viewEl.getBoundingClientRect();
+    const cr = cw.getBoundingClientRect();
+    if (cr.width > 0 && (cr.left - vr.left) < 76) y = Math.max(76, Math.round(cr.top - vr.top) - 12);
+  }
   c.strokeStyle = T.cross; c.fillStyle = T.cross; c.lineWidth = 1.2;
   c.beginPath(); c.moveTo(x, y); c.lineTo(x + L, y); c.moveTo(x, y); c.lineTo(x, y - L); c.stroke();
   c.beginPath(); c.moveTo(x + L + 6, y); c.lineTo(x + L - 2, y - 3.5); c.lineTo(x + L - 2, y + 3.5); c.closePath(); c.fill();
@@ -789,6 +862,7 @@ export function bulgeArc(c, x1, y1, x2, y2, b) {
 export function drawMarkups(c, v, W, H, T, scale = 1) {
   if (!S.markups.length) return;
   const col = T.mk;
+  const ls = (W < 600 && scale === 1) ? 0.84 : scale;
   c.save();
   c.lineJoin = 'round'; c.lineCap = 'round';
   for (const m of S.markups) {
@@ -810,12 +884,12 @@ export function drawMarkups(c, v, W, H, T, scale = 1) {
       const [a, b] = sp;
       c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
       for (const p of [a, b]) { c.beginPath(); c.arc(p[0], p[1], 3 * scale, 0, Math.PI * 2); c.fill(); }
-      label(c, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, m.label, col, scale);
+      label(c, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, m.label, col, ls);
     } else if (m.type === 'area') {
       c.beginPath(); sp.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath();
       c.globalAlpha = 0.18; c.fill(); c.globalAlpha = 1; c.stroke();
       let cx = 0, cy = 0; for (const p of sp) { cx += p[0]; cy += p[1]; } cx /= sp.length; cy /= sp.length;
-      label(c, cx, cy, m.label, col, scale);
+      label(c, cx, cy, m.label, col, ls);
     } else if (m.type === 'chain' || m.type === 'path') {
       c.lineWidth = 3 * scale;
       c.beginPath(); sp.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke();
@@ -823,10 +897,10 @@ export function drawMarkups(c, v, W, H, T, scale = 1) {
       for (const p of nodes) { c.beginPath(); c.arc(p[0], p[1], 3.5 * scale, 0, Math.PI * 2); c.fill(); }
       if (m.segs && m.segs.length > 1) for (const sg of m.segs) {
         const p = toScreen(sg[0], sg[1], v, W, H);
-        label(c, p[0], p[1], sg[2], col, scale * 0.85);
+        label(c, p[0], p[1], sg[2], col, ls * 0.85);
       }
       const end = nodes[nodes.length - 1];
-      label(c, end[0] + 12 * scale, end[1] - 16 * scale, m.label, col, scale, 'left');
+      label(c, end[0] + 12 * ls, end[1] - 16 * ls, m.label, col, ls, 'left');
     } else if (m.type === 'sta') {
       const [a, q] = sp;
       c.setLineDash([5 * scale, 4 * scale]); c.lineWidth = 1.5 * scale;
@@ -834,21 +908,21 @@ export function drawMarkups(c, v, W, H, T, scale = 1) {
       c.beginPath(); c.arc(q[0], q[1], 4 * scale, 0, Math.PI * 2); c.fill();
       c.lineWidth = 2 * scale;
       c.beginPath(); c.moveTo(a[0] - 7 * scale, a[1]); c.lineTo(a[0] + 7 * scale, a[1]); c.moveTo(a[0], a[1] - 7 * scale); c.lineTo(a[0], a[1] + 7 * scale); c.stroke();
-      label(c, a[0] + 12 * scale, a[1] - 22 * scale, m.label, col, scale, 'left');
+      label(c, a[0] + 12 * ls, a[1] - 22 * ls, m.label, col, ls, 'left');
     } else if (m.type === 'olen') {
       const [a] = sp;
       c.beginPath(); c.arc(a[0], a[1], 3.5 * scale, 0, Math.PI * 2); c.fill();
-      label(c, a[0] + 8 * scale, a[1] - 14 * scale, m.label, col, scale, 'left');
+      label(c, a[0] + 8 * ls, a[1] - 14 * ls, m.label, col, ls, 'left');
     } else if (m.type === 'pt') {
       const [a] = sp;
       c.lineWidth = 2 * scale;
       c.beginPath(); c.arc(a[0], a[1], 6 * scale, 0, Math.PI * 2); c.stroke();
       c.beginPath(); c.moveTo(a[0] - 10 * scale, a[1]); c.lineTo(a[0] + 10 * scale, a[1]); c.moveTo(a[0], a[1] - 10 * scale); c.lineTo(a[0], a[1] + 10 * scale); c.stroke();
-      label(c, a[0] + 12 * scale, a[1] - 26 * scale, m.label, col, scale, 'left');
+      label(c, a[0] + 12 * ls, a[1] - 26 * ls, m.label, col, ls, 'left');
     } else if (m.type === 'id') {
       const [a] = sp;
       c.beginPath(); c.moveTo(a[0] - 6, a[1]); c.lineTo(a[0] + 6, a[1]); c.moveTo(a[0], a[1] - 6); c.lineTo(a[0], a[1] + 6); c.stroke();
-      label(c, a[0] + 8, a[1] - 12, m.label, col, scale, 'left');
+      label(c, a[0] + 8, a[1] - 12, m.label, col, ls, 'left');
     }
   }
   c.restore();
@@ -959,7 +1033,7 @@ export function entsInRect(x0, y0, x1, y1, crossing) {
   }
   return out;
 }
-function entVisible(e) {
+export function entVisible(e) {
   const D = S.D;
   if (D.entP0[e] >= 0) for (let i = D.entP0[e]; i < D.entP1[e]; i++) if (!layerHidden(D.pl[i])) return true;
   if (D.entT0[e] >= 0) for (let i = D.entT0[e]; i < D.entT1[e]; i++) if (!layerHidden(D.texts[i].l)) return true;

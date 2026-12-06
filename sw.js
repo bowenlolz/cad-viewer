@@ -1,7 +1,8 @@
 // 離線快取：第一次開啟後，沒有網路也能使用
-const VERSION = 'cadv-1.3.1';
+const VERSION = 'cadv-1.3.2';
 const FILES = [
   './', 'index.html', 'css/app.css', 'js/app.js', 'js/commands.js', 'js/worker.js', 'js/aci.js',
+  'samples/road-pipeline-twd97.dxf',
   'vendor/libredwg/dist/libredwg-web.js', 'vendor/libredwg/wasm/libredwg-web.js', 'vendor/libredwg/wasm/libredwg-web.wasm',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
