@@ -109,7 +109,12 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
   <a href="#station">樁號</a>
   <a href="#gps">我的位置（GPS）</a>
   <a href="#mlog">量測紀錄表</a>
+  <a href="#dims">尺寸、角度、半徑</a>
   <a href="#query">其他查詢</a>
+  <a href="#select">快速選取與屬性擷取</a>
+  <a href="#views">旋轉畫面、視圖、配置</a>
+  <a href="#draw">簡易繪圖</a>
+  <a href="#calib">比例校正</a>
   <a href="#layers">圖層與特性</a>
   <a href="#output">標註、列印與匯出</a>
   <a href="#control">操作方式</a>
@@ -284,6 +289,19 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 </ul>
 </section>
 
+<section id="dims">
+<h2>尺寸、角度、半徑</h2>
+<div class="scroll"><table>
+<tr><th>功能</th><th>指令</th><th>說明</th></tr>
+<tr><td>快速量測</td><td><code>QM</code></td><td>移動游標就顯示上下左右到最近線條的距離，以及游標旁那一段線的長度（藍色）。點一下把目前的距離留成標註。適合量路寬、管線到路邊的距離。</td></tr>
+<tr><td>線性標註</td><td><code>DLI</code></td><td>點兩點，再拉出標註線位置；往上下拉是水平尺寸，往左右拉是垂直尺寸（跟著目前畫面方向）。</td></tr>
+<tr><td>對齊標註</td><td><code>DAL</code></td><td>沿兩點連線方向標註斜距。</td></tr>
+<tr><td>半徑 / 直徑</td><td><code>DRA</code> / <code>DDI</code></td><td>點弧、圓，或<b>聚合線的彎曲段</b>（道路彎道），顯示半徑、直徑與圓心座標。</td></tr>
+<tr><td>角度</td><td><code>DAN</code></td><td>點兩條線量夾角；或按 Enter 後依序點頂點與兩個端點。拉到哪一側就量內角或外角。</td></tr>
+</table></div>
+<div class="note">尺寸畫在標註層，不會改到原圖；可用 <code>M</code> 移動、<code>E</code> 刪除，也會出現在量測紀錄表與標註 DXF 中。</div>
+</section>
+
 <section id="query">
 <h2>其他查詢</h2>
 <div class="scroll"><table>
@@ -296,6 +314,36 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <tr><td>尋找文字</td><td><code>FIND</code></td><td>找圖面文字，點結果縮放過去。右上搜尋框功能相同。</td></tr>
 <tr><td>列示</td><td><code>LI</code></td><td>在指令列列出物件的詳細資料。</td></tr>
 </table></div>
+</section>
+
+<section id="select">
+<h2>快速選取與屬性擷取</h2>
+<ul>
+<li><b>快速選取</b>（<code>QSELECT</code>）：依物件類型、圖層、顏色、圖塊名稱、文字內容、長度大於 / 小於條件一次選取，可搭配「長度統計」或「縮放到選取」。例如：選出圖層「新設管線」上長度大於 6 m 的線。</li>
+<li><b>選取類似</b>（<code>SELECTSIMILAR</code>）：點一個物件，自動選取所有相同類型、相同圖層（圖塊則同名稱）的物件。</li>
+<li><b>圖塊屬性擷取</b>（<code>DATAEXTRACTION</code>）：把人孔、消防栓等圖塊的屬性（編號、管徑…）與 E、N 座標整理成表，可複製到 Excel 或匯出 CSV；點一列縮放到該圖塊。</li>
+</ul>
+</section>
+
+<section id="views">
+<h2>旋轉畫面、具名視圖、配置</h2>
+<ul>
+<li><b>旋轉畫面</b>（<code>ROTV</code>，快捷列「轉正」）：點一條道路中心線或管線，畫面旋轉讓它變水平，方便沿路看圖、量測。<code>PLAN</code> 轉回正北。座標與量測不受影響。</li>
+<li><b>具名視圖</b>（<code>V</code>）：把目前畫面存成「1 號人孔」「路口 A」等名稱，之後一點就回到該位置（含旋轉與配置）。</li>
+<li><b>逐一檢視圖層</b>（<code>LAYWALK</code>）：點圖層只顯示該圖層，用 ↑ ↓ 逐一切換，快速看懂別人的圖；關閉後自動還原。</li>
+<li><b>配置（圖紙空間）</b>：狀態列「模型」旁會列出圖檔的配置頁，點一下顯示圖紙與視埠內容，可縮放、列印（1:1 圖紙）。量測時會自動切回模型。</li>
+</ul>
+</section>
+
+<section id="draw">
+<h2>簡易繪圖</h2>
+<p>註解頁籤的「繪圖」與「修改標註」：線 / 聚合線 <code>RL</code>、矩形 <code>REC</code>、圓 <code>C</code>、引線（箭頭＋文字）<code>LE</code>；移動 <code>M</code>、複製 <code>CO</code>、刪除 <code>E</code>。這些都畫在標註層，不會修改原圖，可匯出成標註 DXF 貼回 AutoCAD。</p>
+</section>
+
+<section id="calib">
+<h2>比例校正</h2>
+<p>遇到掃描轉檔、比例不對的圖：執行 <code>SCALECAL</code>（檢視 → 比例校正），點一段已知長度的線（例如標註寫 10 m 的道路寬），輸入實際長度，之後所有長度、面積、樁號都會乘上校正係數。狀態列會顯示「比例校正 ×…」，點它可重新校正，輸入 R 取消。</p>
+<div class="note">校正只影響長度與面積，<b>不會改變 E、N 座標</b>（座標仍以圖面為準）。校正值跟著圖檔記在這台裝置。</div>
 </section>
 
 <section id="layers">
@@ -312,7 +360,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <h2>標註、列印與匯出</h2>
 <ul>
 <li><b>標註</b>（註解頁籤）：紅線 <code>RL</code>、修訂雲形 <code>RC</code>、文字註記 <code>MKT</code>；<code>U</code> 或 <kbd>Ctrl</kbd>+<kbd>Z</kbd> 復原。量測結果與點位也屬於標註。</li>
-<li><b>列印 / 存成 PDF</b>（<kbd>Ctrl</kbd>+<kbd>P</kbd>）：可選目前畫面或整張圖、單色或彩色，在列印視窗選「另存為 PDF」。</li>
+<li><b>按比例列印 / 存成 PDF</b>（<kbd>Ctrl</kbd>+<kbd>P</kbd>）：選紙張 A4～A0、橫直向、比例 1:50～1:5000（或自訂、符合紙張），範圍可用目前畫面、整張圖、框選，或在圖上放置圖框；畫面上的橘色虛線框就是列印範圍，圖面右下自動加比例尺。印表機請選「實際大小 / 100%」，印出來量尺寸才會符合比例。</li>
 <li><b>匯出圖片</b>：PNG，含標註。</li>
 <li><b>轉存 DXF</b>：把 DWG 轉成 DXF。</li>
 <li><b>匯出標註 DXF</b>：只匯出紅線、量測、點位等標註，<b>座標與原圖相同</b>，可在 AutoCAD 直接插入或貼回原圖（圖層 MARKUP）。</li>
@@ -367,6 +415,17 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <tr><td><code>STA</code></td><td>樁號</td><td>樁號、左右偏距、跳到樁號</td></tr>
 <tr><td><code>GPS</code></td><td>我的位置</td><td>GPS 定位（TWD97 圖面）</td></tr>
 <tr><td><code>MLOG</code></td><td>量測紀錄表</td><td>所有量測整理成表</td></tr>
+<tr><td><code>QM</code></td><td>快速量測</td><td>游標四方向距離</td></tr>
+<tr><td><code>DLI</code> / <code>DAL</code></td><td>線性 / 對齊標註</td><td>尺寸標註</td></tr>
+<tr><td><code>DAN</code> / <code>DRA</code> / <code>DDI</code></td><td>角度 / 半徑 / 直徑</td><td>量夾角、彎道半徑</td></tr>
+<tr><td><code>QSELECT</code> / <code>SELECTSIMILAR</code></td><td>快速選取 / 選取類似</td><td>依條件選物件</td></tr>
+<tr><td><code>DATAEXTRACTION</code></td><td>圖塊屬性擷取</td><td>屬性、座標 → Excel / CSV</td></tr>
+<tr><td><code>ROTV</code> / <code>PLAN</code></td><td>旋轉畫面 / 重設</td><td>畫面對齊道路</td></tr>
+<tr><td><code>V</code></td><td>具名視圖</td><td>儲存 / 切換畫面</td></tr>
+<tr><td><code>LAYWALK</code></td><td>逐一檢視圖層</td><td>單獨顯示圖層</td></tr>
+<tr><td><code>REC</code> / <code>C</code> / <code>LE</code></td><td>矩形 / 圓 / 引線</td><td>標註層繪圖</td></tr>
+<tr><td><code>M</code> / <code>CO</code> / <code>E</code></td><td>移動 / 複製 / 刪除</td><td>編輯標註</td></tr>
+<tr><td><code>SCALECAL</code></td><td>比例校正</td><td>兩點＋實際長度</td></tr>
 <tr><td><code>GOTO</code></td><td>定位</td><td>輸入 E,N 跳到位置</td></tr>
 <tr><td><code>AA</code> / <code>DI</code> / <code>ID</code></td><td>面積 / 距離 / 點座標</td><td></td></tr>
 <tr><td><code>TLEN</code> / <code>BCOUNT</code> / <code>FIND</code> / <code>LI</code></td><td>長度統計 / 圖塊數量 / 尋找 / 列示</td><td></td></tr>

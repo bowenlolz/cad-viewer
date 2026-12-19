@@ -7,6 +7,7 @@ import {
   esc, setPendingProbe, layerRowHTML, bulgeArc, showStart,
   toM, fmtE, tm2ToLatLon, isTWD97, pickPrimOfEnt, latLonToTM2, recentOpen, recentDelete, renderRecent,
   svHit, saveSurvey, setSurvey, refreshSurveyUnits, svColor, svVisible,
+  keepPoint, viewBox, setLayout, updateViewDecor, LENK, dimText, dimGeom, saveCalib,
 } from './app.js';
 
 const CANCEL = Symbol('cancel');
@@ -95,12 +96,16 @@ const promptOf = () => A.$('#prompt').textContent;
 
 function applyOrtho(p, base) {
   if (!settings.ortho || !base) return p;
+  // 正交跟著畫面方向（畫面旋轉時沿旋轉後的水平 / 垂直）
+  const r = S.view.r || 0, c = Math.cos(r), n = Math.sin(r);
   const dx = p[0] - base[0], dy = p[1] - base[1];
-  return Math.abs(dx) >= Math.abs(dy) ? [p[0], base[1]] : [base[0], p[1]];
+  const u = c * dx + n * dy, w = c * dy - n * dx;
+  return Math.abs(u) >= Math.abs(w) ? [base[0] + c * u, base[1] + n * u] : [base[0] - n * w, base[1] + c * w];
 }
 
 // ================================================================ 指令執行
 const CMDS = {};
+const LAYOUT_OK = new Set(['ZOOM', 'PAN', 'REGEN', 'THEME', 'PLOT', 'PNGOUT', 'HELP', 'DOCS', 'OPTIONS', 'ABOUT', 'ABOUTFILE', 'OPEN', 'LAYER', 'LAYON', 'DXFOUT', 'SAMPLE', 'DESELECT', 'PROPERTIES', 'UNITS', 'VIEW', 'LAYWALK']);
 const ALIAS = {};
 function def(name, aliases, fn, needDoc = true) {
   CMDS[name] = { name, fn, needDoc };
@@ -114,6 +119,7 @@ export async function runCommand(text, repeat) {
   if (!c) { msg(`未知的指令「${parts[0]}」。按 F1 查看可用指令。`, 'err'); return; }
   if (busy) { cancelPending(); await new Promise(r => setTimeout(r, 0)); }
   if (c.needDoc && !S.D) { msg('請先開啟 DWG / DXF 圖檔。', 'err'); return; }
+  if (S.layout != null && !LAYOUT_OK.has(name)) { msg('（切回「模型」執行）'); setLayout(null); }
   lastCmd = parts.join(' ') === name ? name : text;
   if (!repeat || true) msg('指令: ' + (parts.length > 1 ? name + ' ' + parts.slice(1).join(' ') : name));
   busy = name;
@@ -467,7 +473,7 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   if (!w) location.href = url;
 }, false);
 def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '1.4.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.5.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -789,16 +795,16 @@ async function pickCenterline() {
   const s0 = t.trim() ? parseSta(t) : 0;
   if (s0 == null) { msg('樁號格式錯誤，例如 0K+000、1K+250 或 1250。', 'err'); return null; }
   const L = { e, path, total, s0, rev: false };
-  msg(`中心線已設定：起點 ${fmtSta(s0)}，終點 ${fmtSta(s0 + toM(total))}。起點在線的${'起始端'}，輸入 R 可反向。`, 'res');
+  msg(`中心線已設定：起點 ${fmtSta(s0)}，終點 ${fmtSta(s0 + total * LENK())}。起點在線的${'起始端'}，輸入 R 可反向。`, 'res');
   return L;
 }
 function staAt(L, p) {
   const pr = projectPath(L.path, p);
   const s = L.rev ? L.total - pr.s : pr.s;
-  const sta = L.s0 + toM(s);
+  const sta = L.s0 + s * LENK();
   const cross = pr.dir[0] * (p[1] - pr.q[1]) - pr.dir[1] * (p[0] - pr.q[0]);
   const left = L.rev ? cross < 0 : cross > 0;
-  return { sta, q: pr.q, off: toM(pr.d), side: pr.d < 1e-9 ? '' : left ? '左' : '右' };
+  return { sta, q: pr.q, off: pr.d * LENK(), side: pr.d < 1e-9 ? '' : left ? '左' : '右' };
 }
 function pointAtS(L, sDraw) {
   const sub = subPath(L.path, 0, Math.max(0, Math.min(L.total, sDraw)));
@@ -827,8 +833,8 @@ def('STA', ['樁號', 'STATION', 'CHAINAGE', 'KP'], async (args) => {
       const t = await getString('輸入要前往的樁號（例如 0K+350 或 350）:');
       const v = parseSta(t);
       if (v == null) { msg('樁號格式錯誤。', 'err'); continue; }
-      let sd = (v - L.s0) / UNIT_M[S.units];
-      if (sd < -1e-9 || sd > L.total + 1e-9) { msg(`樁號超出中心線範圍（${fmtSta(L.s0)} ～ ${fmtSta(L.s0 + toM(L.total))}）。`, 'err'); continue; }
+      let sd = (v - L.s0) / LENK();
+      if (sd < -1e-9 || sd > L.total + 1e-9) { msg(`樁號超出中心線範圍（${fmtSta(L.s0)} ～ ${fmtSta(L.s0 + L.total * LENK())}）。`, 'err'); continue; }
       if (L.rev) sd = L.total - sd;
       const q = pointAtS(L, sd);
       const r = 20 / UNIT_M[S.units];
@@ -897,7 +903,7 @@ def('GPS', ['我的位置', 'LOCATE ME', 'GEO'], async () => {
 // ---- 量測紀錄表
 function polyLenOf(pts) { let l = 0; for (let i = 1; i < pts.length; i++) l += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return l; }
 function logRows() {
-  const k = UNIT_M[S.units];
+  const k = LENK();
   const rows = [];
   S.markups.forEach((m, idx) => {
     let kind = null, len = null, area = null, note = m.note || '';
@@ -907,6 +913,12 @@ function logRows() {
     else if (m.type === 'dist') { kind = '距離'; len = m.val ?? polyLenOf(m.pts); }
     else if (m.type === 'area') { kind = '面積'; area = m.area; len = m.per; note = note || '周長'; }
     else if (m.type === 'id' && m.area != null) { kind = '面積'; area = m.area; len = m.per || null; }
+    else if (m.type === 'dim') {
+      if (m.kind === 'ang') { kind = '角度'; note = (m.val ?? dimGeom(m).val).toFixed(4) + '°'; }
+      else if (m.kind === 'rad' || m.kind === 'dia') { kind = m.kind === 'rad' ? '半徑' : '直徑'; len = m.val ?? dimGeom(m).val; }
+      else { kind = m.kind === 'lin' ? '線性標註' : '對齊標註'; len = m.val ?? dimGeom(m).val; }
+    }
+    else if (m.type === 'circle') { kind = '圓'; const r = Math.hypot(m.pts[1][0] - m.pts[0][0], m.pts[1][1] - m.pts[0][1]); len = 2 * Math.PI * r; area = Math.PI * r * r; note = 'R ' + lenShort(r); }
     else if (m.type === 'sta') { kind = '樁號'; note = `${fmtSta(m.sta)}　${m.off ? (m.off > 0 ? '左 ' : '右 ') + fmtN(Math.abs(m.off), 2) + ' m' : '線上'}`; }
     else return;
     rows.push({ idx, kind, lenM: len != null ? len * k : null, areaM: area != null ? area * k * k : null, note });
@@ -1134,6 +1146,542 @@ function surveyDXF() {
   return out.join('\r\n') + '\r\n';
 }
 
+
+// ================================================================ 旋轉畫面（UCS 物件 + PLAN）
+function setViewRotation(rad) {
+  pushView();
+  // 讓文字不會上下顛倒：角度落在 (-90°, 90°]
+  let r = Math.atan2(Math.sin(rad), Math.cos(rad));
+  if (r > Math.PI / 2) r -= Math.PI; else if (r <= -Math.PI / 2) r += Math.PI;
+  S.view.r = Math.abs(r) < 1e-9 ? 0 : r;
+  requestRender(); updateViewDecor();
+}
+def('ROTV', ['旋轉畫面', 'UCS', 'DVIEW', 'ROTATEVIEW', 'UCSOB'], async (args) => {
+  const a0 = (args[0] || '').toUpperCase();
+  if (a0 === 'W' || a0 === 'WORLD') { setViewRotation(0); msg('畫面已回到正北向上。'); return; }
+  const r = await ask('select', '點選要轉成水平的線（道路中心線、管線…），或 [角度(A)/世界(W)] <世界>:', { single: true, immediate: true, enterNull: true, keywords: ['A', 'W'] });
+  S.sel.clear(); updateSelectionUI();
+  if (r === null || (Array.isArray(r) && !r.length) || r.kw === 'W') { setViewRotation(0); msg('畫面已回到正北向上。'); return; }
+  if (r.kw === 'A') {
+    const t = await getString('輸入旋轉角度（度，逆時針為正；輸入的方向會轉成水平）:');
+    const deg = parseFloat(t);
+    if (!isFinite(deg)) { msg('角度格式錯誤。', 'err'); return; }
+    setViewRotation(deg * Math.PI / 180); msg(`畫面已旋轉 ${deg}°。輸入 PLAN 可還原。`, 'res'); return;
+  }
+  const e = r[0], at = S.lastClick || [0, 0];
+  const pi = pickPrimOfEnt(e, at[0], at[1]);
+  let ang = null;
+  if (pi >= 0) { const pr = projectPath(pathOfPrim(pi), at); ang = Math.atan2(pr.dir[1], pr.dir[0]); }
+  else { const E = S.D.ents[e]; if (E.p?.rot != null) ang = E.p.rot * Math.PI / 180; }
+  if (ang == null) { msg('無法判斷這個物件的方向，請點選線類物件。', 'err'); return; }
+  setViewRotation(ang);
+  msg(`畫面已依${typeName(S.D.ents[e].t)}方向旋轉（${(S.view.r * 180 / Math.PI).toFixed(2)}°）。輸入 PLAN 或按「重設旋轉」還原。`, 'res');
+});
+def('PLAN', ['重設旋轉', 'UCSW'], async () => { setViewRotation(0); msg('畫面已回到正北向上。'); });
+
+
+// ================================================================ 快速量測（MEASUREGEOM 快速）
+function qmSegments(o, dirs) {
+  // 從游標往四個方向找最近的線段交點
+  const D = S.D, P = D.pts;
+  const vb = viewBox();
+  const hits = dirs.map(() => ({ t: Infinity, p: null }));
+  let near = null, nd = 8 / S.view.s;
+  for (const tile of D.tiles) {
+    if (tile.bb[2] < vb[0] || tile.bb[0] > vb[2] || tile.bb[3] < vb[1] || tile.bb[1] > vb[3]) continue;
+    for (const i of tile.prims) {
+      const k = D.pk[i]; if (k === 1 || k === 3 || layerHidden(D.pl[i])) continue;
+      const b = 4 * i;
+      // 外框不跨過十字線就跳過
+      let cross = false;
+      for (const d of dirs) {
+        const nx = -d[1], ny = d[0];
+        let mn = Infinity, mx = -Infinity;
+        for (const [x, y] of [[D.pb[b], D.pb[b + 1]], [D.pb[b + 2], D.pb[b + 1]], [D.pb[b + 2], D.pb[b + 3]], [D.pb[b], D.pb[b + 3]]]) { const v = (x - o[0]) * nx + (y - o[1]) * ny; mn = Math.min(mn, v); mx = Math.max(mx, v); }
+        if (mn <= 0 && mx >= 0) { cross = true; break; }
+      }
+      const s0 = D.ps[i], n = D.pn[i];
+      const step = k === 2 ? 2 : 1;
+      const segN = k === 2 ? n : (D.pf[i] & 1 ? n : n - 1);
+      for (let j = 0; j < segN; j += step) {
+        const a = 2 * (s0 + j), bb = 2 * (s0 + ((j + 1) % n));
+        const ax = P[a], ay = P[a + 1], bx = P[bb], by = P[bb + 1];
+        // 游標附近的線段（顯示該段長度）
+        const ex = bx - ax, ey = by - ay, l2 = ex * ex + ey * ey;
+        if (l2 > 0) { let t = ((o[0] - ax) * ex + (o[1] - ay) * ey) / l2; t = Math.max(0, Math.min(1, t)); const d = Math.hypot(o[0] - ax - t * ex, o[1] - ay - t * ey); if (d < nd) { nd = d; near = [[ax, ay], [bx, by], i]; } }
+        if (!cross) continue;
+        dirs.forEach((d, di) => {
+          const den = d[0] * ey - d[1] * ex; if (Math.abs(den) < 1e-15) return;
+          const t = ((ax - o[0]) * ey - (ay - o[1]) * ex) / den;
+          const w = ((ax - o[0]) * d[1] - (ay - o[1]) * d[0]) / den;
+          if (t > 1e-9 && w >= 0 && w <= 1 && t < hits[di].t) hits[di] = { t, p: [o[0] + d[0] * t, o[1] + d[1] * t] };
+        });
+      }
+    }
+  }
+  return { hits, near };
+}
+function drawQuickMeasure(c, o) {
+  const r = S.view.r || 0, u = [Math.cos(r), Math.sin(r)], w = [-Math.sin(r), Math.cos(r)];
+  const dirs = [u, [-u[0], -u[1]], w, [-w[0], -w[1]]];
+  const { hits, near } = qmSegments(o, dirs);
+  const col = '#ff6b9d';
+  c.strokeStyle = col; c.fillStyle = col; c.lineWidth = 1.5; c.setLineDash([]);
+  const spans = [];
+  for (const [a, b] of [[0, 1], [2, 3]]) {
+    const pa = hits[a].p, pb = hits[b].p;
+    const P1 = pa || null, P2 = pb || null;
+    if (!P1 && !P2) continue;
+    const s1 = P1 ? toScreen(P1[0], P1[1]) : null, s2 = P2 ? toScreen(P2[0], P2[1]) : null, so = toScreen(o[0], o[1]);
+    c.beginPath(); c.moveTo((s1 || so)[0], (s1 || so)[1]); c.lineTo((s2 || so)[0], (s2 || so)[1]); c.stroke();
+    for (const q of [s1, s2]) if (q) { c.beginPath(); c.arc(q[0], q[1], 3, 0, Math.PI * 2); c.fill(); }
+    if (P1 && P2) { const d = Math.hypot(P2[0] - P1[0], P2[1] - P1[1]); spans.push([P1, P2, d]); const m = [(s1[0] + s2[0]) / 2, (s1[1] + s2[1]) / 2]; qmLabel(c, m[0] + (a === 2 ? 8 : 0), m[1] - (a === 0 ? 12 : 0), lenShort(d)); }
+    else { const P = P1 || P2, q = s1 || s2; const d = Math.hypot(P[0] - o[0], P[1] - o[1]); qmLabel(c, (q[0] + so[0]) / 2, (q[1] + so[1]) / 2 - 10, lenShort(d)); }
+  }
+  if (near) {
+    const [a, b] = near, sa = toScreen(a[0], a[1]), sb = toScreen(b[0], b[1]);
+    c.strokeStyle = '#4dabf7'; c.lineWidth = 3; c.beginPath(); c.moveTo(sa[0], sa[1]); c.lineTo(sb[0], sb[1]); c.stroke();
+    qmLabel(c, (sa[0] + sb[0]) / 2, (sa[1] + sb[1]) / 2 + 16, '此段 ' + lenShort(Math.hypot(b[0] - a[0], b[1] - a[1])), '#1c5d99');
+  }
+  S.qmSpans = spans;
+}
+function qmLabel(c, x, y, t, bg = '#9c2a55') {
+  c.font = '12px "Microsoft JhengHei",sans-serif';
+  const w = c.measureText(t).width + 10;
+  c.fillStyle = bg; c.fillRect(x - w / 2, y - 9, w, 18);
+  c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x, y); c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+}
+def('QM', ['快速量測', 'MEASUREGEOM', 'QUICKMEASURE', 'MQ'], async () => {
+  msg('快速量測：移動游標即顯示上下左右到線的距離與該段長度；點一下把目前距離留成標註。Esc 結束。');
+  S.rubber = (c, o) => { if (o) drawQuickMeasure(c, o); };
+  for (; ;) {
+    const p = await getPoint('快速量測 <Esc 結束>:', { noSnap: true });
+    if (p === null) break;
+    const spans = S.qmSpans || [];
+    spans.forEach(([a, b, d], k) => addMarkup({ type: 'dist', pts: [a, b], label: lenShort(d), val: d, note: '快速量測', lf: spans.length > 1 && k === 0 ? 0.28 : 0.5 }));
+    if (spans.length) msg(spans.map(sp => `距離 = ${lenText(sp[2])}`).join('　'), 'res');
+  }
+});
+
+// ================================================================ 尺寸標註 / 角度 / 半徑
+const dimH = () => 14 / S.view.s;
+function dimRubber(m) { return (c) => { c.strokeStyle = theme().mk; c.fillStyle = theme().mk; drawDimOverlay(c, m); }; }
+function drawDimOverlay(c, m) {
+  const g = dimGeom(m); if (!g) return;
+  c.lineWidth = 1.3;
+  for (const ln of g.lines) { c.beginPath(); ln.forEach((p, i) => { const q = toScreen(p[0], p[1]); i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); }); c.stroke(); }
+  const tp = toScreen(g.tpos[0], g.tpos[1]); qmLabel(c, tp[0], tp[1], g.text, '#7a1f1f');
+}
+function viewAxisAngle(p1, p2, pos) {
+  // DIMLINEAR：依游標位置決定水平或垂直（以目前畫面方向）
+  const r = S.view.r || 0, c = Math.cos(r), n = Math.sin(r);
+  const mx = (p1[0] + p2[0]) / 2, my = (p1[1] + p2[1]) / 2;
+  const du = Math.abs(c * (pos[0] - mx) + n * (pos[1] - my)), dw = Math.abs(c * (pos[1] - my) - n * (pos[0] - mx));
+  const hu = Math.abs(c * (p2[0] - p1[0]) + n * (p2[1] - p1[1])) / 2, hw = Math.abs(c * (p2[1] - p1[1]) - n * (p2[0] - p1[0])) / 2;
+  return (dw - hw) >= (du - hu) ? r : r + Math.PI / 2;
+}
+async function dimTwoPoints(kind) {
+  const p1 = await getPoint(`${kind === 'lin' ? '線性' : '對齊'}標註 — 指定第一條延伸線原點:`); if (!p1) return;
+  S.rubber = (c, p) => rubberLine(c, p1, p);
+  const p2 = await getPoint('指定第二條延伸線原點:', { base: p1 }); if (!p2) return;
+  const m = { type: 'dim', kind, pts: [p1, p2, p2], h: dimH(), ang: 0 };
+  S.rubber = (c, p) => { m.pts[2] = p; if (kind === 'lin') m.ang = viewAxisAngle(p1, p2, p); dimRubber(m)(c); };
+  const pos = await getPoint('指定標註線位置:', { noSnap: true }); if (!pos) return;
+  m.pts[2] = pos; if (kind === 'lin') m.ang = viewAxisAngle(p1, p2, pos);
+  const g = dimGeom(m); m.val = g.val;
+  addMarkup(m);
+  msg(`標註文字 = ${g.text}（${lenText(g.val)}）`, 'res');
+}
+def('DIMLINEAR', ['DLI', '線性標註', 'DIMLIN'], async () => dimTwoPoints('lin'));
+def('DIMALIGNED', ['DAL', '對齊標註', 'DIMALI'], async () => dimTwoPoints('ali'));
+function circleFrom3(a, b, c) {
+  const d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
+  if (Math.abs(d) < 1e-18) return null;
+  const a2 = a[0] ** 2 + a[1] ** 2, b2 = b[0] ** 2 + b[1] ** 2, c2 = c[0] ** 2 + c[1] ** 2;
+  const x = (a2 * (b[1] - c[1]) + b2 * (c[1] - a[1]) + c2 * (a[1] - b[1])) / d, y = (a2 * (c[0] - b[0]) + b2 * (a[0] - c[0]) + c2 * (b[0] - a[0])) / d;
+  return [x, y, Math.hypot(a[0] - x, a[1] - y)];
+}
+async function pickArc() {
+  const r = await ask('select', '選取弧或圓（也可以點聚合線的彎曲段）:', { single: true, immediate: true, enterNull: true });
+  if (!r || !r.length) return null;
+  const D = S.D, e = r[0], at = S.lastClick || [0, 0];
+  const pi = pickPrimOfEnt(e, at[0], at[1]);
+  S.sel.clear(); updateSelectionUI();
+  if (pi < 0) { msg('這個物件不是弧或圓。', 'err'); return null; }
+  if (!isNaN(D.pcx[pi])) { const s0 = D.ps[pi]; return [D.pcx[pi], D.pcy[pi], Math.hypot(D.pts[2 * s0] - D.pcx[pi], D.pts[2 * s0 + 1] - D.pcy[pi])]; }
+  // 聚合線彎曲段：取點選處附近三點求圓
+  const path = pathOfPrim(pi), pr = projectPath(path, at);
+  const j = Math.max(1, Math.min(path.pts.length - 2, pr.j));
+  const A = path.pts[Math.max(0, j - 3)], B = path.pts[j], C = path.pts[Math.min(path.pts.length - 1, j + 3)];
+  const cc = circleFrom3(A, B, C);
+  if (!cc || cc[2] > 1e6 * Math.max(1, path.cum[path.cum.length - 1])) { msg('點選的是直線段，沒有半徑。', 'err'); return null; }
+  return cc;
+}
+async function dimRadius(kind) {
+  const cc = await pickArc(); if (!cc) return;
+  const m = { type: 'dim', kind, pts: [[cc[0], cc[1]], [cc[0] + cc[2] * 1.3, cc[1]]], r: cc[2], h: dimH() };
+  S.rubber = (c, p) => { m.pts[1] = p; dimRubber(m)(c); };
+  msg(`半徑 = ${lenText(cc[2])}　直徑 = ${lenText(cc[2] * 2)}　中心 ${fmt(wx(cc[0]))}, ${fmt(wy(cc[1]))}`, 'res');
+  const pos = await getPoint('指定標註文字位置:', { noSnap: true }); if (!pos) return;
+  m.pts[1] = pos; m.val = kind === 'dia' ? cc[2] * 2 : cc[2];
+  addMarkup(m);
+}
+def('DIMRADIUS', ['DRA', '半徑', '半徑標註', 'RAD'], async () => dimRadius('rad'));
+def('DIMDIAMETER', ['DDI', '直徑', '直徑標註'], async () => dimRadius('dia'));
+function lineDirAt(e, at) {
+  const pi = pickPrimOfEnt(e, at[0], at[1]); if (pi < 0) return null;
+  const pr = projectPath(pathOfPrim(pi), at);
+  return { q: pr.q, d: pr.dir };
+}
+def('DIMANGULAR', ['DAN', '角度', '角度標註', 'ANG', 'ANGLE'], async () => {
+  let vx, p1, p2;
+  const r1 = await ask('select', '角度 — 選取第一條線，或按 Enter 指定頂點:', { single: true, immediate: true, enterNull: true });
+  if (r1 && r1.length) {
+    const L1 = lineDirAt(r1[0], S.lastClick);
+    const r2 = await ask('select', '選取第二條線:', { single: true, immediate: true, enterNull: true });
+    S.sel.clear(); updateSelectionUI();
+    if (!r2 || !r2.length || !L1) return;
+    const L2 = lineDirAt(r2[0], S.lastClick); if (!L2) return;
+    const den = L1.d[0] * L2.d[1] - L1.d[1] * L2.d[0];
+    if (Math.abs(den) < 1e-12 * Math.hypot(...L1.d) * Math.hypot(...L2.d)) { msg('兩條線平行，沒有夾角。', 'err'); return; }
+    const t = ((L2.q[0] - L1.q[0]) * L2.d[1] - (L2.q[1] - L1.q[1]) * L2.d[0]) / den;
+    vx = [L1.q[0] + L1.d[0] * t, L1.q[1] + L1.d[1] * t]; p1 = L1.q; p2 = L2.q;
+    if (Math.hypot(p1[0] - vx[0], p1[1] - vx[1]) < 1e-9) p1 = [vx[0] + L1.d[0], vx[1] + L1.d[1]];
+    if (Math.hypot(p2[0] - vx[0], p2[1] - vx[1]) < 1e-9) p2 = [vx[0] + L2.d[0], vx[1] + L2.d[1]];
+  } else {
+    S.sel.clear(); updateSelectionUI();
+    vx = await getPoint('指定角度頂點:'); if (!vx) return;
+    S.rubber = (c, p) => rubberLine(c, vx, p);
+    p1 = await getPoint('指定第一個角度端點:', { base: vx }); if (!p1) return;
+    S.rubber = (c, p) => { rubberLine(c, vx, p1); rubberLine(c, vx, p); };
+    p2 = await getPoint('指定第二個角度端點:', { base: vx }); if (!p2) return;
+  }
+  const R0 = Math.min(Math.hypot(p1[0] - vx[0], p1[1] - vx[1]), Math.hypot(p2[0] - vx[0], p2[1] - vx[1])) * 0.6 || 30 / S.view.s;
+  const m = { type: 'dim', kind: 'ang', pts: [vx, p1, p2, [vx[0] + R0, vx[1]]], h: dimH() };
+  S.rubber = (c, p) => { m.pts[3] = p; dimRubber(m)(c); };
+  const pos = await getPoint('指定標註弧線位置（決定量內角或外角）:', { noSnap: true }); if (!pos) return;
+  m.pts[3] = pos;
+  const g = dimGeom(m); m.val = g.val;
+  addMarkup(m);
+  msg(`角度 = ${g.val.toFixed(4)}°`, 'res');
+});
+
+// ================================================================ 快速選取 / 選取類似 / 屬性擷取
+def('QSELECT', ['快速選取', 'QS', 'FILTER'], async () => qselectDialog());
+function qselectDialog() {
+  const D = S.D;
+  const types = new Map(), blocks = new Map();
+  D.ents.forEach(E => { types.set(E.t, (types.get(E.t) || 0) + 1); if (E.t === 'INSERT' && E.p?.name) blocks.set(E.p.name, (blocks.get(E.p.name) || 0) + 1); });
+  const layerOpts = D.layers.map((L, i) => [i, L.name]).sort((a, b) => a[1].localeCompare(b[1], 'zh-Hant'));
+  const colors = [...new Set(D.ents.map(E => E.c))].sort();
+  const d = dialog('快速選取', `
+    <div class="grid2" style="grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px 14px">
+      <label class="row">物件類型 <select id="qsT"><option value="">（全部）</option>${[...types.entries()].sort((a, b) => b[1] - a[1]).map(([t, n]) => `<option value="${esc(t)}">${esc(typeName(t))}（${n}）</option>`).join('')}</select></label>
+      <label class="row">圖層 <select id="qsL"><option value="">（全部）</option>${layerOpts.map(([i, n]) => `<option value="${i}">${esc(n)}</option>`).join('')}</select></label>
+      <label class="row">顏色 <select id="qsC"><option value="">（全部）</option>${colors.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></label>
+      <label class="row">圖塊名稱 <select id="qsB"><option value="">（全部）</option>${[...blocks.entries()].sort((a, b) => b[1] - a[1]).map(([n, c]) => `<option value="${esc(n)}">${esc(n)}（${c}）</option>`).join('')}</select></label>
+      <label class="row">文字包含 <input type="text" id="qsX" placeholder="文字、屬性內容" style="flex:1"></label>
+      <label class="row">長度 <select id="qsLo"><option value="">不限</option><option value="gt">大於</option><option value="lt">小於</option></select><input type="number" id="qsLv" step="any" style="width:90px"> m</label>
+    </div>
+    <fieldset style="margin-top:10px"><legend>套用到</legend>
+      <label class="row"><input type="radio" name="qsR" value="all" checked> 整張圖</label>
+      <label class="row"><input type="radio" name="qsR" value="sel" ${S.sel.size ? '' : 'disabled'}> 目前選取的 ${S.sel.size} 個物件</label>
+      <label class="row"><input type="checkbox" id="qsAdd"> 加入目前選取（不清除原本的選取）</label></fieldset>
+    <div id="qsInfo" class="small" style="margin-top:6px"></div>`,
+    `<span class="left"><button class="btn" data-a="tlen">長度統計</button><button class="btn" data-a="zoom">縮放到選取</button></span><button class="btn" data-cancel>關閉</button><button class="btn" data-go>選取</button>`, { width: 600 });
+  const q = (id) => d.el.querySelector(id);
+  const run = () => {
+    const t = q('#qsT').value, l = q('#qsL').value, c = q('#qsC').value, b = q('#qsB').value, x = q('#qsX').value.trim().toLowerCase();
+    const lo = q('#qsLo').value, lv = parseFloat(q('#qsLv').value);
+    const scope = d.el.querySelector('[name=qsR]:checked').value === 'sel' ? new Set(S.sel) : null;
+    const out = [];
+    for (let e = 0; e < D.ents.length; e++) {
+      if (scope && !scope.has(e)) continue;
+      const E = D.ents[e];
+      if (t && E.t !== t) continue;
+      if (l !== '' && E.l !== +l) continue;
+      if (c && E.c !== c) continue;
+      if (b && E.p?.name !== b) continue;
+      if (x) { const txt = [E.p?.text, E.p?.name, ...(E.p?.attrs || []).flat()].filter(Boolean).join(' ').toLowerCase(); if (!txt.includes(x)) continue; }
+      if (lo && isFinite(lv)) { const len = (E.p?.len ?? null); if (len == null) continue; const m = len * LENK(); if (lo === 'gt' ? !(m > lv) : !(m < lv)) continue; }
+      if (!entVisible(e)) continue;
+      out.push(e);
+    }
+    return out;
+  };
+  const preview = () => { q('#qsInfo').textContent = `符合條件：${run().length} 個物件`; };
+  d.el.addEventListener('change', preview); d.el.addEventListener('input', preview); preview(); d.place();
+  q('[data-cancel]').onclick = d.close;
+  q('[data-go]').onclick = () => {
+    const out = run();
+    if (!q('#qsAdd').checked) S.sel.clear();
+    for (const e of out) S.sel.add(e);
+    updateSelectionUI();
+    msg(`快速選取：選取了 ${out.length} 個物件（目前共 ${S.sel.size} 個）。`, 'res');
+    preview();
+  };
+  d.el.querySelector('.dlg-foot').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-a]')?.dataset.a; if (!a || !S.sel.size) return;
+    if (a === 'tlen') statsDialog([...S.sel]);
+    else zoomToEnts([...S.sel]);
+  });
+}
+function similarKey(E) { return E.t + '|' + E.l + '|' + (E.t === 'INSERT' ? E.p?.name : E.t === 'TEXT' || E.t === 'MTEXT' ? (E.p?.style || '') : ''); }
+def('SELECTSIMILAR', ['選取類似', 'SS', 'SIMILAR'], async () => {
+  let base = [...S.sel];
+  if (!base.length) {
+    const r = await ask('select', '選取類似 — 點選一個物件作為樣本:', { single: true, immediate: true, enterNull: true });
+    if (!r || !r.length) return;
+    base = r;
+  }
+  const D = S.D, keys = new Set(base.map(e => similarKey(D.ents[e])));
+  S.sel.clear();
+  for (let e = 0; e < D.ents.length; e++) if (keys.has(similarKey(D.ents[e])) && entVisible(e)) S.sel.add(e);
+  updateSelectionUI();
+  const E = D.ents[base[0]];
+  msg(`已選取 ${S.sel.size} 個類似物件（相同類型、圖層${E.t === 'INSERT' ? '、圖塊名稱' : ''}）。可接著用「長度統計」或「特性」。`, 'res');
+});
+def('DATAEXTRACTION', ['屬性擷取', 'DX', 'ATTEXT', 'EATTEXT', '資料擷取'], async () => dataExtractionDialog());
+function dataExtractionDialog() {
+  const D = S.D;
+  const all = []; D.ents.forEach((E, i) => { if (E.t === 'INSERT' && E.p?.name) all.push(i); });
+  if (!all.length) { msg('這張圖沒有插入任何圖塊。', 'err'); return; }
+  const names = new Map(); for (const i of all) { const n = D.ents[i].p.name; const r = names.get(n) || { n: 0, attr: 0 }; r.n++; if (D.ents[i].p.attrs?.length) r.attr++; names.set(n, r); }
+  const sorted = [...names.entries()].sort((a, b) => (b[1].attr - a[1].attr) || (b[1].n - a[1].n));
+  const pre = new Set(sorted.filter(([, r]) => r.attr).map(([n]) => n));
+  if (!pre.size) pre.add(sorted[0][0]);
+  const d = dialog('圖塊屬性擷取', `
+    <div style="display:flex;flex-wrap:wrap;gap:4px 14px;max-height:120px;overflow:auto;margin-bottom:8px" id="dxNames">${sorted.map(([n, r]) => `<label class="row" style="margin:0"><input type="checkbox" value="${esc(n)}" ${pre.has(n) ? 'checked' : ''}> ${esc(n)} <span class="muted">${r.n}${r.attr ? '・有屬性' : ''}</span></label>`).join('')}</div>
+    <label class="row"><input type="checkbox" id="dxSel" ${S.sel.size ? '' : 'disabled'}> 只擷取目前選取的物件</label>
+    <div class="tablebox" style="max-height:46vh"><table class="ltab" id="dxTab"></table></div>
+    <div class="small muted" id="dxInfo" style="margin-top:6px"></div>`,
+    `<span class="left"><button class="btn" data-a="copy">複製表格</button><button class="btn" data-a="csv">匯出 CSV</button><button class="btn" data-a="sel">選取這些圖塊</button></span><button class="btn" data-ok>關閉</button>`, { width: 860 });
+  let rows = [], tags = [];
+  const build = () => {
+    const chosen = new Set([...d.el.querySelectorAll('#dxNames input:checked')].map(x => x.value));
+    const onlySel = d.el.querySelector('#dxSel').checked;
+    const list = all.filter(i => chosen.has(D.ents[i].p.name) && (!onlySel || S.sel.has(i)));
+    tags = []; for (const i of list) for (const [t] of D.ents[i].p.attrs || []) if (!tags.includes(t)) tags.push(t);
+    rows = list.map(i => { const p = D.ents[i].p; const a = Object.fromEntries(p.attrs || []); return { i, name: p.name, E: toM(p.pos[0]), N: toM(p.pos[1]), rot: p.rot || 0, sx: p.sx ?? 1, layer: D.layers[D.ents[i].l]?.name || '', attrs: tags.map(t => a[t] ?? '') }; });
+    rows.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant') || String(a.attrs[0] || '').localeCompare(String(b.attrs[0] || ''), 'zh-Hant', { numeric: true }));
+    const tab = d.el.querySelector('#dxTab');
+    tab.innerHTML = `<tr><th>圖塊名稱</th>${tags.map(t => `<th>${esc(t)}</th>`).join('')}<th>E (m)</th><th>N (m)</th><th>旋轉</th><th>比例</th><th>圖層</th></tr>` +
+      rows.slice(0, 2000).map(r => `<tr class="click" data-i="${r.i}"><td>${esc(r.name)}</td>${r.attrs.map(v => `<td>${esc(v)}</td>`).join('')}<td class="num">${fmtE(r.E)}</td><td class="num">${fmtE(r.N)}</td><td class="num">${fmt(r.rot, 1)}°</td><td class="num">${fmt(r.sx, 3)}</td><td>${esc(r.layer)}</td></tr>`).join('');
+    d.el.querySelector('#dxInfo').textContent = `${rows.length} 筆${rows.length > 2000 ? '（只顯示前 2000 筆，匯出包含全部）' : ''}；屬性欄位 ${tags.length} 個。點一列可縮放到該圖塊。`;
+  };
+  build(); d.place();
+  d.el.querySelector('#dxNames').addEventListener('change', build);
+  d.el.querySelector('#dxSel').addEventListener('change', build);
+  d.el.querySelector('#dxTab').addEventListener('click', (e) => {
+    const r = e.target.closest('[data-i]'); if (!r) return;
+    const i = +r.dataset.i; S.sel.clear(); S.sel.add(i); updateSelectionUI(); zoomToEnts([i]);
+    for (const x of d.el.querySelectorAll('#dxTab tr.sel')) x.classList.remove('sel'); r.classList.add('sel');
+  });
+  const head = () => ['圖塊名稱', ...tags, 'E(m)', 'N(m)', '旋轉', '比例', '圖層'];
+  const vals = (r) => [r.name, ...r.attrs, r.E.toFixed(3), r.N.toFixed(3), (r.rot || 0).toFixed(2), (+r.sx).toFixed(3), r.layer];
+  d.el.querySelector('.dlg-foot').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-a]')?.dataset.a; if (!a || !rows.length) return;
+    if (a === 'copy') copyText([head().join('\t'), ...rows.map(r => vals(r).join('\t'))].join('\n'));
+    else if (a === 'csv') download(new Blob(['\uFEFF' + [head(), ...rows.map(vals)].map(r => r.map(v => /[,"\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(',')).join('\r\n')], { type: 'text/csv' }), S.file.name.replace(/\.(dwg|dxf)$/i, '') + '_圖塊屬性.csv');
+    else { S.sel.clear(); for (const r of rows) S.sel.add(r.i); updateSelectionUI(); msg(`已選取 ${rows.length} 個圖塊。`); }
+  });
+  d.el.querySelector('[data-ok]').onclick = d.close;
+}
+
+// ================================================================ 具名視圖 / 逐一檢視圖層
+const viewsKey = () => 'views:' + S.file.name + ':' + S.file.size;
+def('VIEW', ['V', '具名視圖', '視圖', 'VIEWS'], async () => namedViewsDialog());
+function namedViewsDialog() {
+  let views = A.store.get(viewsKey(), []);
+  const d = dialog('具名視圖', `
+    <div style="display:flex;gap:6px;margin-bottom:8px"><input type="text" id="vwName" placeholder="視圖名稱，例如 1 號人孔、路口 A" style="flex:1"><button class="btn" id="vwAdd">儲存目前畫面</button></div>
+    <div class="tablebox" style="max-height:46vh"><table class="ltab" id="vwTab"></table></div>
+    <div class="small muted" style="margin-top:6px">點一列即切換到該畫面（含旋轉、配置）。視圖跟著圖檔記在這台裝置。</div>`,
+    `<button class="btn" data-ok>關閉</button>`, { width: 520 });
+  const save = () => A.store.set(viewsKey(), views);
+  const draw = () => {
+    d.el.querySelector('#vwTab').innerHTML = views.length ? `<tr><th>名稱</th><th>畫面寬度</th><th>旋轉</th><th>空間</th><th></th></tr>` + views.map((v, i) => `<tr class="click" data-i="${i}"><td><b>${esc(v.name)}</b></td><td class="num">${v.layout != null ? '' : lenShort(S.W / v.s)}</td><td class="num">${v.r ? (v.r * 180 / Math.PI).toFixed(1) + '°' : ''}</td><td>${v.layout != null ? esc(S.D.layoutSets[v.layout]?.name || '配置') : '模型'}</td><td class="c"><button class="ibtn" data-del="${i}">×</button></td></tr>`).join('') : '<tr><td class="muted">還沒有視圖。輸入名稱後按「儲存目前畫面」。</td></tr>';
+  };
+  draw(); d.place();
+  const add = () => {
+    const name = d.el.querySelector('#vwName').value.trim() || `視圖 ${views.length + 1}`;
+    views = views.filter(v => v.name !== name);
+    views.push({ name, cx: S.view.cx, cy: S.view.cy, s: S.view.s, r: S.view.r || 0, layout: S.layout });
+    save(); draw(); d.el.querySelector('#vwName').value = ''; msg(`已儲存視圖「${name}」。`);
+  };
+  d.el.querySelector('#vwAdd').onclick = add;
+  d.el.querySelector('#vwName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
+  d.el.querySelector('#vwTab').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-del]'); if (del) { views.splice(+del.dataset.del, 1); save(); draw(); return; }
+    const r = e.target.closest('[data-i]'); if (!r) return;
+    const v = views[+r.dataset.i];
+    if ((v.layout ?? null) !== S.layout) setLayout(v.layout ?? null);
+    pushView(); Object.assign(S.view, { cx: v.cx, cy: v.cy, s: v.s, r: v.r || 0 }); requestRender();
+    msg(`切換到視圖「${v.name}」。`);
+  });
+  d.el.querySelector('[data-ok]').onclick = d.close;
+}
+def('LAYWALK', ['逐一檢視圖層', 'LW'], async () => layWalkDialog());
+function layWalkDialog() {
+  const D = S.D;
+  const saved = D.layers.map(L => [L.off, L.frozen]);
+  const order = D.layers.map((L, i) => i).filter(i => D.layers[i].count > 0).sort((a, b) => D.layers[a].name.localeCompare(D.layers[b].name, 'zh-Hant'));
+  let sel = new Set(), cur = -1, keep = false;
+  const d = dialog('逐一檢視圖層', `
+    <input type="search" id="lwQ" placeholder="搜尋圖層" style="width:100%;margin-bottom:6px">
+    <div class="tablebox" style="max-height:42vh"><table class="ltab" id="lwTab"></table></div>
+    <label class="row" style="margin-top:8px"><input type="checkbox" id="lwKeep"> 關閉時保留目前的顯示狀態</label>
+    <div class="small muted">點圖層只顯示該圖層；Ctrl / Shift 可多選；↑ ↓ 鍵逐一切換。</div>`,
+    `<button class="btn" data-ok>關閉</button>`, { width: 420, onClose: () => { document.removeEventListener('keydown', onKey, true); if (!keep) { D.layers.forEach((L, i) => { L.off = saved[i][0]; L.frozen = saved[i][1]; }); refreshLayerUI(); requestRender(); } } });
+  let q = '';
+  const visible = () => order.filter(i => !q || D.layers[i].name.toLowerCase().includes(q));
+  const draw = () => { d.el.querySelector('#lwTab').innerHTML = visible().map(i => `<tr class="click${sel.has(i) ? ' sel' : ''}" data-i="${i}"><td><i class="sw" style="background:${D.layers[i].rgb === -7 ? '#fff' : '#' + (D.layers[i].rgb >>> 0 & 0xffffff).toString(16).padStart(6, '0')};vertical-align:-1px"></i> ${esc(D.layers[i].name)}</td><td class="num muted">${D.layers[i].count}</td></tr>`).join(''); };
+  const apply = () => { D.layers.forEach((L, i) => { L.off = sel.size ? !sel.has(i) : saved[i][0]; L.frozen = sel.size ? false : saved[i][1]; }); refreshLayerUI(); requestRender(); };
+  draw(); d.place();
+  d.el.querySelector('#lwQ').addEventListener('input', (e) => { q = e.target.value.trim().toLowerCase(); draw(); });
+  d.el.querySelector('#lwKeep').addEventListener('change', (e) => { keep = e.target.checked; });
+  d.el.querySelector('#lwTab').addEventListener('click', (e) => {
+    const r = e.target.closest('[data-i]'); if (!r) return; const i = +r.dataset.i;
+    if (e.ctrlKey || e.metaKey) { sel.has(i) ? sel.delete(i) : sel.add(i); }
+    else if (e.shiftKey && cur >= 0) { const v = visible(); const a = v.indexOf(cur), b = v.indexOf(i); for (let k = Math.min(a, b); k <= Math.max(a, b); k++) sel.add(v[k]); }
+    else sel = new Set([i]);
+    cur = i; draw(); apply();
+  });
+  const onKey = (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    if (e.target.tagName === 'INPUT' && e.target.id !== 'lwQ') return;
+    e.preventDefault(); e.stopPropagation();
+    const v = visible(); if (!v.length) return;
+    let k = v.indexOf(cur); k = k < 0 ? 0 : Math.max(0, Math.min(v.length - 1, k + (e.key === 'ArrowDown' ? 1 : -1)));
+    cur = v[k]; sel = new Set([cur]); draw(); apply();
+    d.el.querySelector(`#lwTab tr[data-i="${cur}"]`)?.scrollIntoView({ block: 'nearest' });
+  };
+  document.addEventListener('keydown', onKey, true);
+  d.el.querySelector('[data-ok]').onclick = d.close;
+}
+
+// ================================================================ 簡易繪圖（畫在標註層，不改原圖）
+def('RECTANG', ['REC', '矩形', 'RECTANGLE'], async () => {
+  const p1 = await getPoint('矩形 — 指定第一個角點:'); if (!p1) return;
+  const r = S.view.r || 0, c = Math.cos(r), n = Math.sin(r);
+  const rect = (p) => { const dx = p[0] - p1[0], dy = p[1] - p1[1]; const u = c * dx + n * dy, w = c * dy - n * dx; return [p1, [p1[0] + c * u, p1[1] + n * u], [p1[0] + c * u - n * w, p1[1] + n * u + c * w], [p1[0] - n * w, p1[1] + c * w]]; };
+  S.rubber = (cx, p) => rubberPoly(cx, rect(p), true, null, theme().mk);
+  const p2 = await getPoint('指定對角點:'); if (!p2) return;
+  addMarkup({ type: 'line', pts: rect(p2), closed: true });
+});
+def('CIRCLE', ['C', '圓'], async () => {
+  const c0 = await getPoint('圓 — 指定圓心:'); if (!c0) return;
+  S.rubber = (c, p) => { const a = toScreen(c0[0], c0[1]), b = toScreen(p[0], p[1]); c.strokeStyle = theme().mk; c.lineWidth = 2; c.beginPath(); c.arc(a[0], a[1], Math.hypot(b[0] - a[0], b[1] - a[1]), 0, Math.PI * 2); c.stroke(); rubberLine(c, c0, p, 'R ' + lenShort(Math.hypot(p[0] - c0[0], p[1] - c0[1]))); };
+  const p = await getPoint('指定半徑（點選或輸入數字）:', { base: c0 }); if (!p) return;
+  addMarkup({ type: 'circle', pts: [c0, p] });
+  msg(`圓：半徑 = ${lenText(Math.hypot(p[0] - c0[0], p[1] - c0[1]))}`, 'res');
+});
+def('LEADER', ['LE', '引線', 'QLEADER', 'MLEADER', 'ARROW'], async () => {
+  const pts = [];
+  const p0 = await getPoint('引線 — 指定箭頭位置:'); if (!p0) return;
+  pts.push(p0);
+  for (; ;) {
+    const last = pts[pts.length - 1];
+    S.rubber = (c, p) => { rubberPoly(c, [...pts, applyOrtho(p, last)], false, null, theme().mk); };
+    const p = await getPoint(pts.length < 2 ? '指定下一點:' : '指定下一點 <輸入文字>:', { base: last });
+    if (p === null) break;
+    pts.push(p);
+    if (pts.length >= 3) break;
+  }
+  if (pts.length < 2) return;
+  const t = await textInputDialog('引線文字', '輸入說明文字（可多行）：');
+  addMarkup({ type: 'leader', pts, text: (t || '').trim(), h: 14 / S.view.s });
+});
+
+// ---- 標註編輯：移動 / 複製 / 刪除
+function markupHit(sx, sy) {
+  const tol = S.touch ? 16 : 9;
+  let best = -1, bd = tol;
+  const segD = (p, a, b) => { const ex = b[0] - a[0], ey = b[1] - a[1], l2 = ex * ex + ey * ey; let t = l2 ? ((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / l2 : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * ex, p[1] - a[1] - t * ey); };
+  S.markups.forEach((m, i) => {
+    const sp = m.pts.map(p => toScreen(p[0], p[1]));
+    let d = Infinity;
+    if (m.type === 'circle') d = Math.abs(Math.hypot(sx - sp[0][0], sy - sp[0][1]) - Math.hypot(sp[1][0] - sp[0][0], sp[1][1] - sp[0][1]));
+    else if (m.type === 'dim') { const g = dimGeom(m); for (const ln of g.lines) { const q = ln.map(p => toScreen(p[0], p[1])); for (let k = 1; k < q.length; k++) d = Math.min(d, segD([sx, sy], q[k - 1], q[k])); } const t = toScreen(g.tpos[0], g.tpos[1]); d = Math.min(d, Math.hypot(sx - t[0], sy - t[1]) - 10); }
+    else if (sp.length > 1 && !['sta'].includes(m.type)) { for (let k = 1; k < sp.length; k++) d = Math.min(d, segD([sx, sy], sp[k - 1], sp[k])); if (m.closed || m.type === 'area' || m.type === 'cloud') d = Math.min(d, segD([sx, sy], sp[sp.length - 1], sp[0])); }
+    else d = Math.hypot(sx - sp[0][0], sy - sp[0][1]);
+    if (d < bd) { bd = d; best = i; }
+  });
+  return best;
+}
+async function pickMarkup(prompt) {
+  S.mkPick = true;
+  try {
+    for (; ;) {
+      const p = await getPoint(prompt, { noSnap: true });
+      if (p === null) return -1;
+      const sp = toScreen(p[0], p[1]);
+      const i = markupHit(sp[0], sp[1]);
+      if (i >= 0) return i;
+      msg('沒有點到標註（紅線、量測、點位、尺寸…）。', 'err');
+    }
+  } finally { S.mkPick = false; }
+}
+function moveMarkup(m, dx, dy) {
+  m.pts = m.pts.map(p => [p[0] + dx, p[1] + dy]);
+  if (m.segs) m.segs = m.segs.map(s2 => [s2[0] + dx, s2[1] + dy, s2[2]]);
+  if (m.type === 'pt') m.label = ptLabel(m.n, m.pts[0]);
+}
+def('MKERASE', ['E', 'ERASE', '刪除標註', 'DEL'], async () => {
+  if (!S.markups.length) { msg('目前沒有標註可刪除。'); return; }
+  let n = 0;
+  for (; ;) {
+    const i = await pickMarkup('刪除 — 點選要刪除的標註 <完成>:');
+    if (i < 0) break;
+    S.markups.splice(i, 1); saveMarkups(); drawOverlay(); n++;
+  }
+  if (n) msg(`已刪除 ${n} 個標註。`);
+});
+async function moveCopy(copy) {
+  if (!S.markups.length) { msg('目前沒有標註。'); return; }
+  const i = await pickMarkup(`${copy ? '複製' : '移動'} — 點選標註:`); if (i < 0) return;
+  const m = S.markups[i];
+  const base = await getPoint('指定基準點:'); if (!base) return;
+  for (; ;) {
+    const ghost = JSON.parse(JSON.stringify(m));
+    S.rubber = (c, p) => { p = applyOrtho(p, base); const g = JSON.parse(JSON.stringify(m)); moveMarkup(g, p[0] - base[0], p[1] - base[1]); const save = S.markups; S.markups = [g]; drawMarkups(c, S.view, S.W, S.H, theme()); S.markups = save; rubberLine(c, base, p); };
+    const p = await getPoint(copy ? '指定第二點 <完成>:' : '指定第二點:', { base });
+    if (!p) break;
+    const q = applyOrtho(p, base);
+    if (copy) { moveMarkup(ghost, q[0] - base[0], q[1] - base[1]); if (ghost.type === 'pt') { ghost.n = nextPtNo(); ghost.label = ptLabel(ghost.n, ghost.pts[0]); } S.markups.push(ghost); }
+    else moveMarkup(m, q[0] - base[0], q[1] - base[1]);
+    saveMarkups(); drawOverlay();
+    if (!copy) break;
+  }
+}
+def('MKMOVE', ['M', 'MOVE', '移動標註'], async () => moveCopy(false));
+def('MKCOPY', ['CO', 'CP', 'COPY', '複製標註'], async () => moveCopy(true));
+
+// ================================================================ 比例校正
+def('SCALECAL', ['比例校正', 'CAL', 'CALIBRATE'], async (args) => {
+  if ((args[0] || '').toUpperCase() === 'R') { S.calib = null; saveCalib(); updateCalibChip(); msg('已取消比例校正。'); return; }
+  msg(S.calib ? `目前校正係數 ×${S.calib.toFixed(6)}。重新校正，或再執行比例校正輸入 R 取消。` : '比例校正：在圖上量一段已知實際長度的距離（例如標註寫 10 m 的線段），工具會依此換算所有長度與面積。');
+  const p1 = await getPoint(S.calib ? '指定已知長度的第一點，或 [取消校正(R)]:' : '指定已知長度的第一點:', { keywords: ['R'] }); if (!p1) return;
+  if (p1.kw === 'R') { S.calib = null; saveCalib(); updateCalibChip(); renderPalette(); msg('已取消比例校正。', 'res'); return; }
+  S.rubber = (c, p) => rubberLine(c, p1, p);
+  const p2 = await getPoint('指定第二點:', { base: p1 }); if (!p2) return;
+  const d = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+  if (d < 1e-12) { msg('兩點重合。', 'err'); return; }
+  const cur = d * UNIT_M[S.units];
+  const t = await getString(`量到 ${fmtN(cur, 4)} m（未校正）。輸入實際長度（公尺）:`);
+  const real = parseFloat(t);
+  if (!(real > 0)) { msg('長度格式錯誤。', 'err'); return; }
+  S.calib = real / cur;
+  if (Math.abs(S.calib - 1) < 1e-9) S.calib = null;
+  saveCalib(); updateCalibChip(); renderPalette();
+  msg(S.calib ? `比例已校正：係數 ×${S.calib.toFixed(6)}（所有長度、面積、樁號都會依此換算；座標不變）。再執行比例校正輸入 R 可取消。` : '實際長度與圖面相同，不需要校正。', 'res');
+});
+function updateCalibChip() {
+  const el = A.$('#calibChip'); if (!el) return;
+  el.hidden = !S.calib;
+  if (S.calib) el.textContent = `比例校正 ×${S.calib.toFixed(4)}`;
+}
+
 // ---- 動作列（完成 / 復原 / 取消），觸控時沒有 Enter 鍵
 function updateActBar() {
   const bar = A.$('#actbar'); if (!bar) return;
@@ -1205,7 +1753,7 @@ function bindPointer() {
       if (now - lastMidClick < 350) { zoomExtents(); lastMidClick = 0; down = null; return; }
       lastMidClick = now;
     }
-    down = { sx, sy, btn: e.button, moved: false, touch: isTouch, view: { ...S.view } };
+    down = { sx, sy, btn: e.button, moved: false, touch: isTouch, view: { ...S.view }, w0: toWorld(sx, sy) };
     clearTimeout(longTimer);
     if (isTouch && !pending && S.D) {
       const d0 = down;
@@ -1232,8 +1780,7 @@ function bindPointer() {
       const s = Math.max(1e-12, v0.s * k);
       const [wx0, wy0] = toWorld(pinch.mx, pinch.my, v0);
       S.view.s = s;
-      S.view.cx = wx0 - (mx - S.W / 2) / s;
-      S.view.cy = wy0 + (my - S.H / 2) / s;
+      keepPoint(wx0, wy0, mx, my);
       requestRender(true);
       return;
     }
@@ -1244,8 +1791,8 @@ function bindPointer() {
       if (down.moved) {
         const panning = down.btn === 1 || S.panMode || (down.touch);
         if (panning) {
-          S.view.cx = down.view.cx - dx / S.view.s;
-          S.view.cy = down.view.cy + dy / S.view.s;
+          S.view.cx = down.view.cx; S.view.cy = down.view.cy;
+          keepPoint(down.w0[0], down.w0[1], sx, sy);
           S.snap = null;
           requestRender(true);
           return;
@@ -1257,7 +1804,7 @@ function bindPointer() {
         }
       }
     }
-    if (pending && pending.kind === 'point') S.snap = findSnap(sx, sy); else S.snap = null;
+    if (pending && pending.kind === 'point' && !pending.opts.noSnap) S.snap = findSnap(sx, sy); else S.snap = null;
     const wantHover = S.D && !down && !S.touch && !S.panMode && (!pending || pending.kind === 'select');
     const svh = (S.survey && !down && !S.touch && !pending) ? svHit(sx, sy) : -1;
     S.svHover = svh;
@@ -1276,8 +1823,10 @@ function bindPointer() {
     if (d.moved) {
       if (S.winSel) {
         const w = S.winSel; S.winSel = null;
-        const [ax, ay] = toWorld(w.x0, w.y0), [bx, by] = toWorld(w.x1, w.y1);
-        const list = entsInRect(ax, ay, bx, by, w.x1 < w.x0);
+        // 畫面旋轉時以框選範圍的外框近似
+        const cs = [[w.x0, w.y0], [w.x1, w.y0], [w.x1, w.y1], [w.x0, w.y1]].map(p => toWorld(p[0], p[1]));
+        const ax = Math.min(...cs.map(p => p[0])), bx = Math.max(...cs.map(p => p[0])), ay = Math.min(...cs.map(p => p[1])), by = Math.max(...cs.map(p => p[1]));
+        const list = S.layout != null ? [] : entsInRect(ax, ay, bx, by, w.x1 < w.x0);
         if (!e.shiftKey) { if (!pending) S.sel.clear(); }
         for (const ent of list) e.shiftKey && !pending ? S.sel.delete(ent) : S.sel.add(ent);
         updateSelectionUI();
@@ -1311,8 +1860,7 @@ function bindPointer() {
     clearTimeout(wheelTimer); wheelTimer = setTimeout(() => { wheelAcc = 0; }, 400);
     const [x, y] = toWorld(sx, sy);
     S.view.s *= k;
-    S.view.cx = x - (sx - S.W / 2) / S.view.s;
-    S.view.cy = y + (sy - S.H / 2) / S.view.s;
+    keepPoint(x, y, sx, sy);
     S.mouse = { sx, sy };
     requestRender(true);
     updateCoords();
@@ -1324,7 +1872,7 @@ function pushViewDebounced(v) { clearTimeout(pvTimer); pvTimer = setTimeout(() =
 function onClick(sx, sy, e, touch) {
   if (!S.D) return;
   if (pending && pending.kind === 'point') {
-    let snapPt = touch ? findSnap(sx, sy) : S.snap;
+    let snapPt = pending.opts.noSnap ? null : (touch ? findSnap(sx, sy) : S.snap);
     S.snap = snapPt;
     let p = snapPt ? [snapPt.x, snapPt.y] : toWorld(sx, sy);
     if (!snapPt) p = applyOrtho(p, pending.opts.base);
@@ -1602,7 +2150,12 @@ GPS ±${Math.round(S.gps.acc)} m`, gps: S.gps.acc });
   document.addEventListener('dragover', (e) => e.preventDefault());
   document.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer?.files?.[0]; if (f && /\.(dwg|dxf)$/i.test(f.name)) openFile(f); });
   // 配置頁籤
-  A.$('#tabs').addEventListener('click', (e) => { if (e.target.closest('[data-layout]')) msg('目前只支援模型空間檢視；配置（圖紙空間）請在 AutoCAD 中開啟。'); });
+  A.$('#tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('.tab'); if (!b || !S.D) return;
+    if (pending) cancelPending();
+    if (b.dataset.tab === 'model') setLayout(null);
+    else if (b.dataset.li != null) setLayout(+b.dataset.li);
+  });
   document.addEventListener('layerschanged', () => { if (layerDlg) layerDlg.refresh(); });
   if (S.touch) A.viewEl.classList.add('touch');
   window.addEventListener('resize', () => {
@@ -1618,6 +2171,7 @@ function setRibbonMin(on, init) {
   setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
 }
 function closeDoc() {
+  S.calib = null; updateCalibChip();
   S.survey = null; S.svSel = S.svHover = -1;
   gpsStop(true);
   S.D = null; S.file = null; S.sel.clear(); S.markups = []; S.hover = -1;
@@ -1643,6 +2197,11 @@ const CMD_DESC = {
   LAYON: '開啟全部圖層', SELECTALL: '全選', RL: '紅線標註', REVCLOUD: '修訂雲形', MKT: '文字註記', U: '復原標註', REDO: '重做標註',
   MKCLEAR: '清除全部標註', PNGOUT: '匯出 PNG 圖片', PLOT: '列印 / PDF', DXFOUT: 'DWG 轉存 DXF', MKDXF: '匯出標註 DXF', OPTIONS: '選項',
   HELP: '使用說明', DOCS: '完整使用說明網頁', ABOUT: '關於', ABOUTFILE: '圖檔資訊',
+  QM: '快速量測（游標上下左右到線的距離）', DIMLINEAR: '線性標註（水平 / 垂直）', DIMALIGNED: '對齊標註', DIMRADIUS: '半徑（量弧、圓、彎道）', DIMDIAMETER: '直徑',
+  DIMANGULAR: '角度（兩條線夾角或三點）', QSELECT: '快速選取（依類型、圖層、顏色、圖塊、文字、長度）', SELECTSIMILAR: '選取類似物件',
+  DATAEXTRACTION: '圖塊屬性擷取（匯出 Excel / CSV）', ROTV: '旋轉畫面對齊道路（點一條線）', PLAN: '重設畫面旋轉', VIEW: '具名視圖（儲存 / 切換畫面）',
+  LAYWALK: '逐一檢視圖層', RECTANG: '畫矩形（標註層）', CIRCLE: '畫圓（標註層）', LEADER: '引線箭頭＋文字', MKMOVE: '移動標註', MKCOPY: '複製標註',
+  MKERASE: '刪除標註', SCALECAL: '比例校正（兩點＋實際長度）',
 };
 let sugList = [], sugIdx = -1;
 const sugOpen = () => !A.$('#cmdsug').hidden;
@@ -1775,7 +2334,7 @@ function layerDialog() {
   const foot = `<span class="left"><button class="btn" data-a="on">全部開啟</button><button class="btn" data-a="off">全部關閉</button><button class="btn" data-a="inv">反轉</button><button class="btn" data-a="csv">複製表格</button></span><button class="btn" data-ok>關閉</button>`;
   const d = dialog(`圖層性質管理員 — ${D.layers.length} 個圖層`, body, foot, { width: 820, onClose: () => { layerDlg = null; } });
   const tab = d.el.querySelector('#laTab');
-  const unitM = () => UNIT_M[S.units];
+  const unitM = () => LENK();
   const rows = () => {
     let idx = D.layers.map((L, i) => i);
     if (filter) idx = idx.filter(i => D.layers[i].name.toLowerCase().includes(filter));
@@ -1886,7 +2445,7 @@ function statsDialog(sel) {
     if (E.p?.len) r.len += E.p.len;
     if (E.p?.area && (E.p.closed || E.t === 'CIRCLE' || E.t === 'HATCH')) r.area += E.p.area;
   }
-  const k = UNIT_M[S.units];
+  const k = LENK();
   const list = [...by.entries()].sort((a, b) => b[1].len - a[1].len);
   let tl = 0, ta = 0, tn = 0; for (const [, r] of list) { tl += r.len; ta += r.area; tn += r.n; }
   const d = dialog(`長度 / 面積統計 — ${sel.length} 個物件`, `<div class="tablebox" style="max-height:56vh"><table class="ltab"><tr><th>圖層</th><th>物件數</th><th>長度 (m)</th><th>封閉面積 (m²)</th><th>坪</th><th>類型</th></tr>
@@ -1931,6 +2490,10 @@ function helpDialog() {
     ['OPEN', 'Ctrl+O', '開啟 DWG / DXF'], ['Z / ZOOM', 'Z E、Z W、Z P', '實際範圍 / 視窗 / 前一個'], ['P / PAN', '中鍵拖曳', '即時平移'],
     ['RTK', '', '匯入 RTK 測量點'], ['RTKLIST', '', '測量點表'],
     ['STA', '', '樁號查詢 / 跳樁號'], ['GPS', '', '我的位置'], ['MLOG', '', '量測紀錄表'],
+    ['QM', '', '快速量測（游標四方向距離）'], ['DLI / DAL', '', '線性 / 對齊尺寸標註'], ['DAN / 角度', '', '角度標註'], ['DRA / DDI', '', '半徑 / 直徑'],
+    ['QSELECT', '', '快速選取'], ['SELECTSIMILAR', '', '選取類似'], ['DATAEXTRACTION', '', '圖塊屬性擷取 → Excel'],
+    ['ROTV / PLAN', '', '旋轉畫面對齊道路 / 轉回'], ['V / VIEW', '', '具名視圖'], ['LAYWALK', '', '逐一檢視圖層'], ['SCALECAL', '', '比例校正'],
+    ['REC / C / LE', '', '矩形 / 圓 / 引線（標註層）'], ['M / CO / E', '', '移動 / 複製 / 刪除標註'],
     ['MEA', '', '量長度（各段＋合計）'], ['OLEN', '', '物件長度（可累加）'], ['PLEN', '', '沿線長度'], ['PT', '', '點位 P1、P2…'], ['PTLIST', '', '點位表 / 定位座標'],
     ['DI / DIST', '', '量距離（M 多點累計）'], ['AA / AREA', '', '量面積，O 點選封閉物件'], ['ID', '', '點位座標'], ['LI / LIST', '', '列示物件資料'],
     ['TLEN', '', '選取物件的長度、面積統計（依圖層）'], ['BCOUNT', '', '圖塊數量統計'], ['FIND', '', '尋找圖面文字'],
@@ -1975,6 +2538,7 @@ function helpDialog() {
 // ---- 匯出 / 列印
 function exportDialog(mode) {
   const isPrint = mode === 'print';
+  if (isPrint) return printScaleDialog();
   const d = dialog(isPrint ? '列印 / 存成 PDF' : '匯出圖片', `
     <fieldset><legend>範圍</legend>
       <label class="row"><input type="radio" name="exR" value="view" checked> 目前畫面</label>
@@ -2035,13 +2599,158 @@ function renderImage(range, color, withMk, lwt, res) {
   if (withMk) { cx.setTransform(1, 0, 0, 1, 0, 0); drawMarkups(cx, v, W, H, T, lineScale); }
   return c;
 }
-function printCanvas(canvas, ori) {
+
+// ================================================================ 按比例列印
+const PAPERS = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594], A0: [1189, 841] };
+const PRINT_MARGIN = 8;
+const PSCALES = [50, 100, 200, 250, 300, 500, 600, 1000, 1200, 1500, 2000, 2500, 3000, 5000];
+let printState = null;
+function printScaleDialog() {
+  const inLay = S.layout != null;
+  const st = printState = Object.assign({ paper: 'A3', ori: 'landscape', scale: inLay ? '1' : '500', custom: '', range: 'view', win: null, color: 'mono', mk: true, lwt: settings.lwt, dpi: 200, center: null }, printState || {}, inLay ? { range: 'paper', scale: '1' } : {});
+  if (!inLay && st.range === 'paper') st.range = 'view';
+  const d = dialog('列印 / 存成 PDF', `
+    <div class="grid2" style="grid-template-columns:1fr 1fr;gap:6px 14px">
+      <label class="row">紙張 <select id="prP">${Object.keys(PAPERS).map(k => `<option ${k === st.paper ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+      <label class="row">方向 <select id="prO"><option value="landscape" ${st.ori === 'landscape' ? 'selected' : ''}>橫向</option><option value="portrait" ${st.ori === 'portrait' ? 'selected' : ''}>直向</option></select></label>
+      <label class="row">比例 <select id="prS"><option value="fit">符合紙張</option>${inLay ? '<option value="1">1:1（配置）</option>' : ''}${PSCALES.map(n => `<option value="${n}">1:${n}</option>`).join('')}<option value="custom">自訂…</option></select></label>
+      <label class="row" id="prCw" hidden>1: <input type="number" id="prC" min="1" step="any" style="width:90px" value="${st.custom}"></label>
+    </div>
+    <fieldset><legend>範圍</legend>
+      ${inLay ? '<label class="row"><input type="radio" name="prR" value="paper" checked> 整張配置圖紙</label>' : `
+      <label class="row"><input type="radio" name="prR" value="view" ${st.range === 'view' ? 'checked' : ''}> 目前畫面中心</label>
+      <label class="row"><input type="radio" name="prR" value="ext" ${st.range === 'ext' ? 'checked' : ''}> 實際範圍（整張圖）</label>
+      <label class="row"><input type="radio" name="prR" value="win" ${st.range === 'win' ? 'checked' : ''}> 框選範圍 <button class="btn" id="prWin" type="button">${st.win ? '重新框選' : '框選…'}</button></label>
+      <label class="row"><input type="radio" name="prR" value="center" ${st.range === 'center' ? 'checked' : ''}> 拖曳圖框 <button class="btn" id="prMove" type="button">在圖上放置…</button></label>`}
+    </fieldset>
+    <fieldset><legend>輸出</legend>
+      <label class="row">色彩 <select id="prCol"><option value="mono">白底黑線</option><option value="light">白底彩色</option></select></label>
+      <label class="row"><input type="checkbox" id="prMk" ${st.mk ? 'checked' : ''}> 包含標註</label>
+      <label class="row"><input type="checkbox" id="prLw" ${st.lwt ? 'checked' : ''}> 顯示線寬</label>
+      <label class="row">品質 <select id="prD"><option value="150">草稿 150 dpi</option><option value="200">一般 200 dpi</option><option value="300">高 300 dpi</option></select></label>
+    </fieldset>
+    <div id="prInfo" class="small" style="margin-top:6px"></div>
+    <p class="small muted">畫面上的橘色框是列印範圍。按「列印」後選印表機，或「另存為 PDF」；印表機請選「實際大小 / 100%」才會符合比例。</p>`,
+    `<button class="btn" data-go>列印</button><button class="btn" data-cancel>取消</button>`, { width: 440, onClose: () => { S.ovHook = null; drawOverlay(); } });
+  const q = (x) => d.el.querySelector(x);
+  q('#prS').value = st.scale; q('#prCol').value = st.color; q('#prD').value = String(st.dpi);
+  const read = () => {
+    st.paper = q('#prP').value; st.ori = q('#prO').value; st.scale = q('#prS').value; st.custom = q('#prC').value;
+    st.range = d.el.querySelector('[name=prR]:checked')?.value || st.range; st.color = q('#prCol').value; st.mk = q('#prMk').checked; st.lwt = q('#prLw').checked; st.dpi = +q('#prD').value;
+    q('#prCw').hidden = st.scale !== 'custom';
+  };
+  const update = () => {
+    read();
+    const job = printJob(st);
+    if (!job) { q('#prInfo').textContent = '請先框選範圍。'; S.ovHook = null; drawOverlay(); return; }
+    q('#prInfo').innerHTML = `比例 <b>${job.label}</b>　紙張 ${st.paper} ${st.ori === 'landscape' ? '橫' : '直'}（可印 ${job.pw}×${job.ph} mm）${inLay ? '' : '　圖上範圍 ' + lenShort(job.ww) + ' × ' + lenShort(job.wh)}${job.capped ? '<br><span style="color:#e8a33d">影像過大，已自動降低解析度。</span>' : ''}`;
+    S.ovHook = (c) => {
+      const cs = job.corners.map(p => toScreen(p[0], p[1]));
+      c.strokeStyle = '#ff9f1a'; c.lineWidth = 2; c.setLineDash([8, 5]);
+      c.beginPath(); cs.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); c.stroke(); c.setLineDash([]);
+      c.fillStyle = 'rgba(255,159,26,.06)'; c.fill();
+    };
+    drawOverlay();
+  };
+  d.el.addEventListener('change', update); d.el.addEventListener('input', update);
+  update(); d.place();
+  q('[data-cancel]').onclick = d.close;
+  q('#prWin')?.addEventListener('click', () => { read(); d.close(); runCommand('PLOTWIN'); });
+  q('#prMove')?.addEventListener('click', () => { read(); d.close(); runCommand('PLOTMOVE'); });
+  q('[data-go]').onclick = () => {
+    read();
+    const job = printJob(st); if (!job) { msg('請先框選範圍。', 'err'); return; }
+    d.close();
+    const canvas = renderPrint(job, st);
+    printCanvas(canvas, st.ori, { w: job.pw, h: job.ph, paper: st.paper });
+    msg(`列印：${st.paper} ${st.ori === 'landscape' ? '橫向' : '直向'}，比例 ${job.label}。印表機請選「實際大小」。`, 'res');
+  };
+}
+def('PLOTWIN', [], async () => {
+  const st = printState;
+  try {
+    const a = await getPoint('列印範圍 — 指定第一個角點:'); if (!a) return;
+    S.rubber = (c, p) => { const A2 = toScreen(a[0], a[1]), B = toScreen(p[0], p[1]); c.strokeStyle = '#ff9f1a'; c.lineWidth = 2; c.setLineDash([6, 4]); c.strokeRect(Math.min(A2[0], B[0]), Math.min(A2[1], B[1]), Math.abs(B[0] - A2[0]), Math.abs(B[1] - A2[1])); };
+    const b = await getPoint('指定對角點:'); if (!b) return;
+    st.win = [a, b]; st.range = 'win';
+  } finally { setTimeout(printScaleDialog, 0); }
+});
+def('PLOTMOVE', [], async () => {
+  const st = printState;
+  try {
+    S.rubber = (c, p) => { const j = printJob(Object.assign({}, st, { range: 'center', center: p })); if (!j) return; const cs = j.corners.map(x => toScreen(x[0], x[1])); c.strokeStyle = '#ff9f1a'; c.lineWidth = 2; c.setLineDash([8, 5]); c.beginPath(); cs.forEach((x, i) => i ? c.lineTo(x[0], x[1]) : c.moveTo(x[0], x[1])); c.closePath(); c.stroke(); };
+    const p = await getPoint('點選列印圖框的中心（可先平移、縮放畫面）:', { noSnap: true }); if (!p) return;
+    st.center = p; st.range = 'center';
+  } finally { setTimeout(printScaleDialog, 0); }
+});
+function printJob(st) {
+  const inLay = S.layout != null, D = S.D;
+  let [pw, ph] = PAPERS[st.paper]; if (st.ori === 'portrait') [pw, ph] = [ph, pw];
+  pw -= 2 * PRINT_MARGIN; ph -= 2 * PRINT_MARGIN;
+  const r = inLay ? 0 : (S.view.r || 0);
+  const c = Math.cos(r), n = Math.sin(r);
+  // 範圍（以畫面方向的 u/w 軸）
+  let cx, cy, bw = null, bh = null;
+  const fitBox = (pts) => { const us = pts.map(p => c * p[0] + n * p[1]), ws = pts.map(p => -n * p[0] + c * p[1]); const u0 = Math.min(...us), u1 = Math.max(...us), w0 = Math.min(...ws), w1 = Math.max(...ws); const uc = (u0 + u1) / 2, wc = (w0 + w1) / 2; cx = c * uc - n * wc; cy = n * uc + c * wc; bw = u1 - u0; bh = w1 - w0; };
+  if (inLay) { const L = D.layoutSets[S.layout], p = L.paper || L.ext; fitBox([[p[0], p[1]], [p[2], p[3]]]); }
+  else if (st.range === 'ext') { const e = D.ext; fitBox([[e[0], e[1]], [e[2], e[1]], [e[2], e[3]], [e[0], e[3]]]); }
+  else if (st.range === 'win') { if (!st.win) return null; const [a, b] = st.win; fitBox([a, b, [a[0], b[1]], [b[0], a[1]]]); }
+  else if (st.range === 'center' && st.center) { [cx, cy] = st.center; }
+  else { cx = S.view.cx; cy = S.view.cy; bw = S.W / S.view.s; bh = S.H / S.view.s; }
+  // 每公釐紙面 = 多少圖面單位
+  let upm, label;
+  if (st.scale === 'fit' || (st.range === 'view' && st.scale === 'fit')) {
+    upm = Math.max(bw / pw, bh / ph) * 1.02; const N = upm * (inLay ? 1 : LENK() * 1000); label = inLay ? `符合紙張（約 1:${fmtN(N, 2)}）` : `符合紙張（約 1:${Math.round(N).toLocaleString()}）`;
+  } else {
+    const N = st.scale === 'custom' ? parseFloat(st.custom) : +st.scale;
+    if (!(N > 0)) return null;
+    upm = inLay ? N : N / 1000 / LENK(); label = `1:${N.toLocaleString()}`;
+  }
+  const ww = pw * upm, wh = ph * upm;
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [cx + c * a * ww / 2 - n * b * wh / 2, cy + n * a * ww / 2 + c * b * wh / 2]);
+  let pxmm = st.dpi / 25.4, W = Math.round(pw * pxmm), H = Math.round(ph * pxmm), capped = false;
+  const maxPx = S.ios ? 16e6 : 60e6;
+  if (W * H > maxPx) { const f = Math.sqrt(maxPx / (W * H)); W = Math.floor(W * f); H = Math.floor(H * f); pxmm *= f; capped = true; }
+  return { pw, ph, upm, ww, wh, cx, cy, r, W, H, pxmm, label, corners, capped };
+}
+function renderPrint(job, st) {
+  const c = document.createElement('canvas'); c.width = job.W; c.height = job.H;
+  const cx = c.getContext('2d');
+  const T = st.color === 'mono' ? THEMES.print : THEMES.light;
+  const v = { cx: job.cx, cy: job.cy, s: job.pxmm / job.upm, r: job.r };
+  const lineScale = Math.max(1, job.pxmm / 4);
+  renderTo(cx, v, job.W, job.H, 1, { theme: T, sel: false, grid: false, lwt: st.lwt, lineScale });
+  cx.setTransform(1, 0, 0, 1, 0, 0);
+  if (st.mk && S.layout == null) drawMarkups(cx, v, job.W, job.H, T, lineScale);
+  // 比例尺與說明
+  if (S.layout == null) {
+    const mm = job.pxmm, k = LENK();
+    const target = 40 * job.upm * k; // 約 40 mm 長的比例尺（公尺）
+    const nice = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].reduce((a, b) => Math.abs(b - target) < Math.abs(a - target) ? b : a);
+    const len = nice / k / job.upm * mm;
+    const x0 = job.W - 6 * mm - len, y0 = job.H - 6 * mm;
+    cx.fillStyle = '#fff'; cx.fillRect(x0 - 3 * mm, y0 - 9 * mm, len + 6 * mm, 12 * mm);
+    cx.strokeStyle = '#000'; cx.fillStyle = '#000'; cx.lineWidth = Math.max(1, mm * 0.25);
+    for (let i = 0; i < 4; i++) { if (i % 2 === 0) cx.fillRect(x0 + len * i / 4, y0 - 1.5 * mm, len / 4, 1.5 * mm); }
+    cx.strokeRect(x0, y0 - 1.5 * mm, len, 1.5 * mm);
+    cx.font = `${2.6 * mm}px ${'"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif'}`; cx.textBaseline = 'bottom';
+    cx.textAlign = 'left'; cx.fillText('0', x0 - 0.6 * mm, y0 - 2 * mm);
+    cx.textAlign = 'right'; cx.fillText(`${nice} m`, x0 + len + 1.5 * mm, y0 - 2 * mm);
+    cx.textAlign = 'center'; cx.fillText(job.label, x0 + len / 2, y0 - 2 * mm);
+    cx.textAlign = 'left'; cx.textBaseline = 'alphabetic';
+  }
+  return c;
+}
+
+function printCanvas(canvas, ori, paper) {
   const isLand = canvas.width >= canvas.height;
   const url = canvas.toDataURL('image/png');
   canvas.width = canvas.height = 0;
   const area = A.$('#printArea');
   const o = ori === 'auto' ? (isLand ? 'landscape' : 'portrait') : ori;
-  area.innerHTML = `<style>@page{size:${o};margin:8mm}</style><img src="${url}" alt="列印">`;
+  area.innerHTML = paper
+    ? `<style>@page{size:${paper.paper} ${o};margin:${PRINT_MARGIN}mm}#printArea img{width:${paper.w}mm!important;height:${paper.h}mm!important;max-width:none!important;max-height:none!important}</style><img src="${url}" alt="列印">`
+    : `<style>@page{size:${o};margin:8mm}</style><img src="${url}" alt="列印">`;
   const img = area.querySelector('img');
   const go = () => {
     try { window.print(); } catch { msg('此環境無法列印，請改用「匯出圖片」。', 'err'); }
@@ -2107,8 +2816,24 @@ function markupDXF() {
     lines.forEach((l, i) => { g(0, 'TEXT'); g(8, 'MARKUP'); g(10, N(p[0] + ox)); g(20, N(p[1] + oy - i * h * 1.5)); g(30, 0); g(40, N(h)); g(1, uni(l)); });
   };
   const hNow = 3.5 / S.view.s * 4;
+  const arrowDxf = (tip, from, size) => {
+    const dx = from[0] - tip[0], dy = from[1] - tip[1], d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, w = size * 0.32;
+    const b1 = [tip[0] + ux * size - uy * w, tip[1] + uy * size + ux * w], b2 = [tip[0] + ux * size + uy * w, tip[1] + uy * size - ux * w];
+    g(0, 'SOLID'); g(8, 'MARKUP');
+    for (const [k, p] of [[0, tip], [1, b1], [2, b2], [3, b2]]) { g(10 + k, N(p[0] + ox)); g(20 + k, N(p[1] + oy)); g(30 + k, 0); }
+  };
   for (const m of S.markups) {
-    if (m.type === 'line') poly(m.pts, false);
+    if (m.type === 'line') poly(m.pts, !!m.closed);
+    else if (m.type === 'circle') { g(0, 'CIRCLE'); g(8, 'MARKUP'); g(10, N(m.pts[0][0] + ox)); g(20, N(m.pts[0][1] + oy)); g(30, 0); g(40, N(Math.hypot(m.pts[1][0] - m.pts[0][0], m.pts[1][1] - m.pts[0][1]))); }
+    else if (m.type === 'leader') { poly(m.pts, false); arrowDxf(m.pts[0], m.pts[1], m.h * 0.9); if (m.text) text(m.pts[m.pts.length - 1], m.h, m.text); }
+    else if (m.type === 'dim') {
+      const gm = dimGeom(m); if (!gm) continue;
+      for (const ln of gm.lines) poly(ln, false);
+      for (const [tip, from] of gm.arrows) arrowDxf(tip, from, m.h * 0.9);
+      const ang = gm.free ? 0 : gm.tang * 180 / Math.PI;
+      let a2 = ((ang % 360) + 360) % 360; if (a2 > 90 && a2 <= 270) a2 -= 180;
+      g(0, 'TEXT'); g(8, 'MARKUP'); g(10, N(gm.tpos[0] + ox)); g(20, N(gm.tpos[1] + oy)); g(30, 0); g(40, N(m.h)); g(1, uni(gm.text)); g(50, N(a2)); g(72, 1); g(73, 2); g(11, N(gm.tpos[0] + ox)); g(21, N(gm.tpos[1] + oy)); g(31, 0);
+    }
     else if (m.type === 'cloud') poly(m.pts, true, m.b);
     else if (m.type === 'area') { poly(m.pts, true); let cx = 0, cy = 0; for (const p of m.pts) { cx += p[0]; cy += p[1]; } text([cx / m.pts.length, cy / m.pts.length], hNow, m.label.replace(' ／ ', '  ')); }
     else if (m.type === 'dist') { poly(m.pts, false); text([(m.pts[0][0] + m.pts[1][0]) / 2, (m.pts[0][1] + m.pts[1][1]) / 2], hNow, m.label); }

@@ -29,7 +29,8 @@ export const THEMES = {
 export const S = {
   D: null,                 // 目前圖檔
   file: null,              // {name, size, buf}
-  view: { cx: 0, cy: 0, s: 1 },
+  view: { cx: 0, cy: 0, s: 1, r: 0 },
+  layout: null,
   W: 0, H: 0, dpr: 1,
   sel: new Set(),          // 選取的頂層物件
   markups: [], redo: [],
@@ -65,17 +66,25 @@ export function setPrompt(p) { promptEl.textContent = p; }
 export const UNIT_M = { mm: 0.001, cm: 0.01, m: 1, in: 0.0254, ft: 0.3048 };
 export const fmt = (v, d = 4) => (v == null || !isFinite(v)) ? '-' : (Math.abs(v) < 1e-12 ? 0 : v).toFixed(d);
 export const fmtN = (v, d = 2) => (v == null || !isFinite(v)) ? '-' : Number(v.toFixed(d)).toLocaleString('zh-TW', { maximumFractionDigits: d, minimumFractionDigits: d });
+// 長度換算係數（公尺 / 圖面單位），含比例校正；座標換算不受校正影響
+export const LENK = () => UNIT_M[S.units] * (S.calib || 1);
 export function lenText(v) {
-  const m = v * UNIT_M[S.units];
+  const m = v * LENK();
   return `${fmt(v)}（= ${fmtN(m, 3)} m = ${fmtN(m / 0.30303, 2)} 台尺）`;
 }
 export function areaText(v) {
-  const k = UNIT_M[S.units];
+  const k = LENK();
   const m2 = v * k * k;
   return `${fmt(v)}（= ${fmtN(m2, 3)} m² = ${fmtN(m2 / 3.305785, 3)} 坪）`;
 }
-export function lenShort(v) { const m = v * UNIT_M[S.units]; return m >= 1 ? `${fmtN(m, 3)} m` : `${fmtN(m * 100, 1)} cm`; }
-export function areaShort(v) { const k = UNIT_M[S.units]; const m2 = v * k * k; return `${fmtN(m2, 2)} m² ／ ${fmtN(m2 / 3.305785, 2)} 坪`; }
+export function lenShort(v) { const m = v * LENK(); return m >= 1 ? `${fmtN(m, 3)} m` : `${fmtN(m * 100, 1)} cm`; }
+export function areaShort(v) { const k = LENK(); const m2 = v * k * k; return `${fmtN(m2, 2)} m² ／ ${fmtN(m2 / 3.305785, 2)} 坪`; }
+// 尺寸標註的數字：依圖面單位決定小數位數（含校正）
+export function dimText(v) {
+  const x = v * (S.calib || 1);
+  const d = S.units === 'mm' ? 0 : S.units === 'cm' ? 1 : S.units === 'm' ? 3 : 2;
+  return Number(x.toFixed(d)).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+}
 // 圖面座標 → 公尺（E / N）
 export const toM = (v) => v * UNIT_M[S.units];
 export const fmtE = (v) => fmtN(v, 3);
@@ -223,7 +232,8 @@ export async function renderRecent() {
 }
 
 // ---------------------------------------------------------------- 圖檔索引
-function setDoc(D) {
+// 建立索引（物件範圍、外框、分格、繪製群組）：模型與每個配置共用
+function indexSet(D) {
   const n = D.pk.length;
   // 物件 → 圖元範圍
   const ne = D.ents.length;
@@ -284,6 +294,13 @@ function setDoc(D) {
   });
   for (const T of D.tiles) { T.ox = isFinite(T.bb[0]) ? (T.bb[0] + T.bb[2]) / 2 : 0; T.oy = isFinite(T.bb[1]) ? (T.bb[1] + T.bb[3]) / 2 : 0; }
   D.tiles = D.tiles.filter(T => T.prims.length || T.texts.length);
+}
+
+function setDoc(D) {
+  indexSet(D);
+  const w = Math.max(D.ext[2] - D.ext[0], 1e-9), h = Math.max(D.ext[3] - D.ext[1], 1e-9);
+  S.layout = null; S.modelView = null;
+  for (const L of D.layoutSets || []) if (!L.empty) { L.layers = D.layers; L.ltypes = D.ltypes; }
   D.layerSaved = null;
   // 單位
   const iu = D.info.insunits;
@@ -293,6 +310,8 @@ function setDoc(D) {
   S.sel.clear(); S.hover = -1;
   S.markups = loadMarkups();
   loadSurvey();
+  S.calib = S.file ? store.get('cal:' + S.file.name + ':' + S.file.size, null) : null;
+  { const ch = document.getElementById('calibChip'); if (ch) { ch.hidden = !S.calib; if (S.calib) ch.textContent = `比例校正 ×${S.calib.toFixed(4)}`; } }
   S.redo = [];
   S.viewStack = [];
   $('#ttl').innerHTML = `CAD 看圖&nbsp;&nbsp;<b>${esc(D.info.name)}</b>`;
@@ -301,9 +320,31 @@ function setDoc(D) {
   showStart(false);
   document.title = `${D.info.name} - CAD 看圖`;
   // 配置頁籤
-  $('#layoutTabs').innerHTML = (D.layouts || []).map(n => `<button class="tab dis" data-layout="${esc(n)}">${esc(n)}</button>`).join('');
+  $('#layoutTabs').innerHTML = (D.layoutSets || []).map((L, i) => `<button class="tab${L.empty ? ' dis' : ''}" data-li="${i}" title="${L.empty ? '空白配置' : esc(L.name) + '（' + L.viewports.length + ' 個視埠）'}">${esc(L.name)}</button>`).join('');
+  for (const b of $$('#tabs .tab')) b.classList.toggle('on', b.dataset.tab === 'model');
   zoomExtents(false);
   refreshLayerUI();
+  updateSelectionUI();
+}
+
+// 切換到配置 i（null = 模型）
+export function setLayout(i) {
+  const D = S.D; if (!D) return;
+  if (i != null && (!D.layoutSets[i])) return;
+  if (i === S.layout) return;
+  if (i != null && S.layout == null) S.modelView = { ...S.view };
+  S.layout = i;
+  S.sel.clear(); S.hover = -1; S.snap = null; S.svHover = S.svSel = -1;
+  S.viewStack = [];
+  for (const b of $$('#tabs .tab')) b.classList.toggle('on', i == null ? b.dataset.tab === 'model' : +b.dataset.li === i);
+  if (i == null) { if (S.modelView) Object.assign(S.view, S.modelView); S.modelView = null; requestRender(); }
+  else {
+    S.view.r = 0;
+    const L = D.layoutSets[i];
+    if (L.empty) msg(`配置「${L.name}」沒有內容。`);
+    else { if (!L.tiles) indexSet(L); msg(`配置「${L.name}」：${L.viewports.length} 個視埠。配置中可檢視、縮放與列印；量測請切回「模型」。`); }
+    zoomExtents(false);
+  }
   updateSelectionUI();
 }
 
@@ -315,15 +356,49 @@ export function showStart(on) {
 }
 
 // ---------------------------------------------------------------- 檢視轉換
-export const toScreen = (x, y, v = S.view, W = S.W, H = S.H) => [(x - v.cx) * v.s + W / 2, H / 2 - (y - v.cy) * v.s];
-export const toWorld = (sx, sy, v = S.view, W = S.W, H = S.H) => [(sx - W / 2) / v.s + v.cx, (H / 2 - sy) / v.s + v.cy];
+// 檢視：中心 (cx, cy)、比例 s（每單位像素）、旋轉 r（弧度；r 角方向的線會顯示成水平）
+export const toScreen = (x, y, v = S.view, W = S.W, H = S.H) => {
+  const dx = x - v.cx, dy = y - v.cy;
+  if (!v.r) return [dx * v.s + W / 2, H / 2 - dy * v.s];
+  const c = Math.cos(v.r), s = Math.sin(v.r);
+  return [(c * dx + s * dy) * v.s + W / 2, H / 2 - (c * dy - s * dx) * v.s];
+};
+export const toWorld = (sx, sy, v = S.view, W = S.W, H = S.H) => {
+  const rx = (sx - W / 2) / v.s, ry = (H / 2 - sy) / v.s;
+  if (!v.r) return [rx + v.cx, ry + v.cy];
+  const c = Math.cos(v.r), s = Math.sin(v.r);
+  return [c * rx - s * ry + v.cx, s * rx + c * ry + v.cy];
+};
+// 讓世界座標 (wx, wy) 顯示在螢幕 (sx, sy)：縮放、平移、兩指縮放共用
+export function keepPoint(wx, wy, sx, sy, v = S.view, W = S.W, H = S.H) {
+  const rx = (sx - W / 2) / v.s, ry = (H / 2 - sy) / v.s;
+  const c = Math.cos(v.r || 0), s = Math.sin(v.r || 0);
+  v.cx = wx - (c * rx - s * ry); v.cy = wy - (s * rx + c * ry);
+}
+// 目前畫面在世界座標的外框（含旋轉）
+export function viewBox(v = S.view, W = S.W, H = S.H) {
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of [[0, 0], [W, 0], [W, H], [0, H]]) { const p = toWorld(x, y, v, W, H); b[0] = Math.min(b[0], p[0]); b[1] = Math.min(b[1], p[1]); b[2] = Math.max(b[2], p[0]); b[3] = Math.max(b[3], p[1]); }
+  return b;
+}
+// 圖元座標（相對 ox, oy）→ 畫布的轉換矩陣
+function worldXform(v, W, H, dpr, ox, oy) {
+  const s = v.s, c = Math.cos(v.r || 0), n = Math.sin(v.r || 0);
+  const dx = ox - v.cx, dy = oy - v.cy;
+  return [dpr * s * c, dpr * s * n, dpr * s * n, -dpr * s * c, dpr * (s * (c * dx + n * dy) + W / 2), dpr * (H / 2 - s * (c * dy - n * dx))];
+}
 
 export function zoomTo(b, push = true, pad = 1.06, safe = false) {
   if (!b || !isFinite(b[0])) return;
   if (push) pushView();
   const W = S.W || 800, H = S.H || 600;
-  const w = Math.max(b[2] - b[0], 1e-9), h = Math.max(b[3] - b[1], 1e-9);
-  const bCx = (b[0] + b[2]) / 2, bCy = (b[1] + b[3]) / 2;
+  const r = S.view.r || 0, rc = Math.cos(r), rs = Math.sin(r);
+  // 旋轉後的外框
+  let q0 = Infinity, q1 = Infinity, q2 = -Infinity, q3 = -Infinity;
+  for (const [x, y] of [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]) { const u = rc * x + rs * y, w2 = rc * y - rs * x; q0 = Math.min(q0, u); q1 = Math.min(q1, w2); q2 = Math.max(q2, u); q3 = Math.max(q3, w2); }
+  const w = Math.max(q2 - q0, 1e-9), h = Math.max(q3 - q1, 1e-9);
+  const ucx = (q0 + q2) / 2, ucy = (q1 + q3) / 2;
+  const bCx = rc * ucx - rs * ucy, bCy = rs * ucx + rc * ucy;
   let pl = 0, pr = 0, pt = 0, pb = 0;
   if (safe) {
     if (W <= 700) { pl = 16; pr = 52; pt = 72; pb = 76; }
@@ -337,11 +412,10 @@ export function zoomTo(b, push = true, pad = 1.06, safe = false) {
   if (b[2] - b[0] < 1e-9 && b[3] - b[1] < 1e-9) s = 1;
   S.view.s = s;
   const scx = (pl + W - pr) / 2, scy = (pt + H - pb) / 2;
-  S.view.cx = bCx - (scx - W / 2) / s;
-  S.view.cy = bCy + (scy - H / 2) / s;
+  keepPoint(bCx, bCy, scx, scy);
   requestRender();
 }
-export function zoomExtents(push = true) { if (S.D) zoomTo(S.D.ext, push, 1.06, true); }
+export function zoomExtents(push = true) { if (!S.D) return; if (S.layout != null) { const L = S.D.layoutSets[S.layout]; zoomTo(L.paper || L.ext || [0, 0, 420, 297], push, 1.08, true); return; } zoomTo(S.D.ext, push, 1.06, true); }
 export function pushView() { S.viewStack.push({ ...S.view }); if (S.viewStack.length > 50) S.viewStack.shift(); }
 export function zoomPrev() { const v = S.viewStack.pop(); if (v) { Object.assign(S.view, v); requestRender(); return true; } return false; }
 
@@ -467,6 +541,12 @@ function dashFor(D, g, s) {
   return out;
 }
 
+export function updateViewDecor() {
+  const r = S.view.r || 0;
+  const vc = $('#viewcube'); if (vc) vc.style.transform = r ? `rotate(${r}rad)` : '';
+  const vt = $('#vtitle');
+  if (vt) vt.textContent = S.layout != null ? `[配置] ${S.D?.layoutSets?.[S.layout]?.name || ''}` : `[-][俯視][2D 線架構]${r ? `　旋轉 ${(((r * 180 / Math.PI) % 360) + 360) % 360 > 180 ? ((r * 180 / Math.PI) % 360 - 360).toFixed(1) : ((r * 180 / Math.PI) % 360).toFixed(1)}°` : ''}`;
+}
 export function requestRender(quick) {
   if (quick && lastRenderMs > 35 && snapView) {
     interacting = true;
@@ -479,15 +559,17 @@ export function requestRender(quick) {
     renderQueued = false;
     if (interacting) drawQuick(); else fullRender();
     drawOverlay();
+    updateViewDecor();
   });
 }
 function drawQuick() {
   const { W, H, dpr } = S, v = S.view, sv = snapView;
+  if ((sv.r || 0) !== (v.r || 0) || sv.layout !== S.layout) { fullRender(); return; }
   const k = v.s / sv.s;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = theme().bg; ctx.fillRect(0, 0, W, H);
-  const dx = W / 2 * (1 - k) + (sv.cx - v.cx) * v.s;
-  const dy = H / 2 * (1 - k) - (sv.cy - v.cy) * v.s;
+  ctx.fillStyle = S.layout != null ? '#4a5260' : theme().bg; ctx.fillRect(0, 0, W, H);
+  const sc = toScreen(sv.cx, sv.cy, v, W, H);
+  const dx = sc[0] - W / 2 * k, dy = sc[1] - H / 2 * k;
   ctx.imageSmoothingEnabled = k < 1;
   ctx.drawImage(snap, 0, 0, snap.width, snap.height, dx, dy, W * k, H * k);
 }
@@ -498,23 +580,58 @@ function fullRender() {
   if (S.D) {
     if (snap.width !== cv.width || snap.height !== cv.height) { snap.width = cv.width; snap.height = cv.height; }
     snap.getContext('2d').drawImage(cv, 0, 0);
-    snapView = { ...S.view };
+    snapView = { ...S.view, layout: S.layout };
   }
 }
 
 // 通用繪製（螢幕、匯出、列印共用）
 export function renderTo(c, v, W, H, dpr, opt) {
+  if (S.D && (opt.layout ?? S.layout) != null) { renderLayout(c, v, W, H, dpr, opt, opt.layout ?? S.layout); return; }
+  renderSet(c, v, W, H, dpr, opt, S.D);
+}
+// 配置（圖紙空間）：白色圖紙＋各視埠顯示模型
+function renderLayout(c, v, W, H, dpr, opt, li) {
+  const D = S.D, L = D.layoutSets[li];
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.globalAlpha = 1;
+  const PT = opt.theme.mono ? THEMES.print : THEMES.light;
+  c.fillStyle = opt.paperOnly ? '#ffffff' : '#4a5260'; c.fillRect(0, 0, W, H);
+  if (!L || L.empty) return;
+  if (!L.tiles) indexSet(L);
+  const pr = L.paper || L.ext;
+  const pc = [[pr[0], pr[1]], [pr[2], pr[1]], [pr[2], pr[3]], [pr[0], pr[3]]].map(p => toScreen(p[0], p[1], v, W, H));
+  if (!opt.paperOnly) { c.fillStyle = 'rgba(0,0,0,.35)'; c.beginPath(); pc.forEach((p, i) => i ? c.lineTo(p[0] + 4, p[1] + 4) : c.moveTo(p[0] + 4, p[1] + 4)); c.fill(); }
+  c.fillStyle = '#ffffff'; c.beginPath(); pc.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.fill();
+  // 視埠：裁切後以對應比例畫模型
+  for (const vp of L.viewports) {
+    if (layerHidden(vp.layer) && false) continue;
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => toScreen(vp.c[0] + a * vp.w / 2, vp.c[1] + b * vp.h / 2, v, W, H));
+    const k = vp.h / (vp.vh || vp.h);
+    const vm = { s: v.s * k, r: (v.r || 0) - (vp.twist || 0), cx: 0, cy: 0 };
+    const sc = toScreen(vp.c[0], vp.c[1], v, W, H);
+    keepPoint(vp.mc[0] - D.origin[0], vp.mc[1] - D.origin[1], sc[0], sc[1], vm, W, H);
+    c.save();
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.beginPath(); corners.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); c.clip();
+    renderSet(c, vm, W, H, dpr, { ...opt, theme: PT, noBg: true, sel: false, grid: false, survey: false, hidden: new Set(vp.frozen) }, D);
+    c.restore();
+  }
+  renderSet(c, v, W, H, dpr, { ...opt, theme: PT, noBg: true, sel: false, grid: false, survey: false }, L);
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+function renderSet(c, v, W, H, dpr, opt, D) {
   const T = opt.theme;
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.globalAlpha = 1;
-  c.fillStyle = T.bg; c.fillRect(0, 0, W, H);
-  const D = S.D;
+  if (!opt.noBg) { c.fillStyle = T.bg; c.fillRect(0, 0, W, H); }
   if (!D) return;
   const s = v.s;
-  const vx0 = v.cx - W / 2 / s, vx1 = v.cx + W / 2 / s, vy0 = v.cy - H / 2 / s, vy1 = v.cy + H / 2 / s;
+  const vb = viewBox(v, W, H);
+  const vx0 = vb[0], vx1 = vb[2], vy0 = vb[1], vy1 = vb[3];
+  const hid = opt.hidden;
+  const layerHidden = (li) => { const L = S.D.layers[li]; return !L || L.off || L.frozen || (hid && hid.has(li)); };
   if (opt.grid) drawGrid(c, v, W, H, dpr, T);
   const vis = D.tiles.filter(t => t.bb[2] >= vx0 && t.bb[0] <= vx1 && t.bb[3] >= vy0 && t.bb[1] <= vy1);
-  const setT = (t) => c.setTransform(dpr * s, 0, 0, -dpr * s, dpr * ((t.ox - v.cx) * s + W / 2), dpr * (H / 2 + (v.cy - t.oy) * s));
+  const setT = (t) => c.setTransform(...worldXform(v, W, H, dpr, t.ox, t.oy));
   c.lineJoin = 'round'; c.lineCap = 'butt';
   // 1. 填滿
   for (const t of vis) {
@@ -536,7 +653,7 @@ export function renderTo(c, v, W, H, dpr, opt) {
       if (layerHidden(g.layer)) continue;
       c.strokeStyle = cssColor(g.color, T);
       c.lineWidth = lwPx(g.lw, opt.lwt) / s * (opt.lineScale || 1);
-      const d = dashFor(D, g, s);
+      const d = dashFor(D.ltypes ? D : S.D, g, s);
       c.setLineDash(d || []);
       c.stroke(groupPath(D, t, g));
     }
@@ -564,6 +681,7 @@ export function renderTo(c, v, W, H, dpr, opt) {
     }
   }
   // 4b. 匯入的測量點
+  if (D !== S.D) { c.setTransform(dpr, 0, 0, dpr, 0, 0); return; }
   if (opt.survey !== false && S.survey && S.survey.pts.length) drawSurvey(c, v, W, H, dpr, T, opt.lineScale || 1);
   // 5. 選取
   if (opt.sel && S.sel.size) drawSelection(c, v, W, H, dpr, T);
@@ -574,14 +692,15 @@ function drawGrid(c, v, W, H, dpr, T) {
   const s = v.s;
   let step = Math.pow(10, Math.ceil(Math.log10(25 / s)));
   if (step * s / 5 >= 25) step /= 5; else if (step * s / 2 >= 25) step /= 2;
-  const [x0, y1] = toWorld(0, 0, v, W, H), [x1, y0] = toWorld(W, H, v, W, H);
+  const [x0, y0, x1, y1] = viewBox(v, W, H);
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.lineWidth = 1;
   const major = step * 5;
+  const seg = (ax, ay, bx, by) => { const p = toScreen(ax, ay, v, W, H), q = toScreen(bx, by, v, W, H); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]); };
   for (const [st, col] of [[step, T.grid], [major, T.grid2]]) {
     c.strokeStyle = col; c.beginPath();
-    for (let x = Math.ceil(x0 / st) * st; x <= x1; x += st) { const sx = Math.round(toScreen(x, 0, v, W, H)[0]) + 0.5; c.moveTo(sx, 0); c.lineTo(sx, H); }
-    for (let y = Math.ceil(y0 / st) * st; y <= y1; y += st) { const sy = Math.round(toScreen(0, y, v, W, H)[1]) + 0.5; c.moveTo(0, sy); c.lineTo(W, sy); }
+    for (let x = Math.ceil(x0 / st) * st; x <= x1; x += st) seg(x, y0, x, y1);
+    for (let y = Math.ceil(y0 / st) * st; y <= y1; y += st) seg(x0, y, x1, y);
     c.stroke();
   }
 }
@@ -631,7 +750,8 @@ function drawText(c, tx, v, W, H, dpr, col) {
   if (px < 1.3) return;
   const [sx, sy] = toScreen(tx.x, tx.y, v, W, H);
   c.setTransform(dpr, 0, 0, dpr, dpr * sx, dpr * sy);
-  if (tx.r) c.rotate(-tx.r);
+  const tr = tx.r - (v.r || 0);
+  if (tr) c.rotate(-tr);
   const lines = layoutText(tx);
   const fs = px * K;
   let xs = tx.wf || 1;
@@ -693,7 +813,7 @@ export function strokeEnt(c, e, v, W, H, dpr, color, widthPx, alpha = 1) {
   c.save();
   c.globalAlpha = alpha;
   c.strokeStyle = color; c.lineJoin = 'round'; c.lineCap = 'round';
-  c.setTransform(dpr * s, 0, 0, -dpr * s, dpr * W / 2, dpr * H / 2);
+  c.setTransform(...worldXform(v, W, H, dpr, v.cx, v.cy));
   entPath(c, e, v.cx, v.cy);
   c.lineWidth = widthPx / s;
   c.stroke();
@@ -748,7 +868,7 @@ export function svLabelOf(p, mode) {
 }
 function drawSurvey(c, v, W, H, dpr, T, scale) {
   const sv = S.survey;
-  const x0 = v.cx - W / 2 / v.s, x1 = v.cx + W / 2 / v.s, y0 = v.cy - H / 2 / v.s, y1 = v.cy + H / 2 / v.s;
+  const [x0, y0, x1, y1] = viewBox(v, W, H);
   const vis = [];
   for (let i = 0; i < sv.pts.length; i++) { const p = sv.pts[i]; if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 && svVisible(p)) vis.push(i); }
   if (!vis.length) return;
@@ -790,7 +910,7 @@ function drawSurvey(c, v, W, H, dpr, T, scale) {
   c.textBaseline = 'alphabetic';
 }
 export function svHit(sx, sy, ap = S.touch ? 14 : 7) {
-  const sv = S.survey; if (!sv || !S.D) return -1;
+  const sv = S.survey; if (!sv || !S.D || S.layout != null) return -1;
   let best = -1, bd = ap;
   for (let i = 0; i < sv.pts.length; i++) {
     const p = sv.pts[i]; if (!svVisible(p)) continue;
@@ -837,13 +957,15 @@ export function drawOverlay() {
   const T = theme();
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.clearRect(0, 0, W, H);
-  drawMarkups(c, S.view, W, H, T);
-  if (S.D && S.hover >= 0 && !S.sel.has(S.hover) && !S.touch) strokeEnt(c, S.hover, S.view, W, H, dpr, T.sel, 3, 0.75);
+  const inLayout = S.layout != null;
+  if (!inLayout) drawMarkups(c, S.view, W, H, T);
+  if (!inLayout && S.D && S.hover >= 0 && !S.sel.has(S.hover) && !S.touch) strokeEnt(c, S.hover, S.view, W, H, dpr, T.sel, 3, 0.75);
   if (S.rubber && (S.mouse || S.lastTap)) {
     // 觸控沒有游標：以最後點的位置畫出已量的線
     const w = (S.touch || !S.mouse) ? (S.lastTap || curWorld()) : curWorld();
     if (w) { c.save(); try { S.rubber(c, w); } catch { } c.restore(); }
   }
+  if (S.ovHook) { c.save(); try { S.ovHook(c); } catch { } c.restore(); }
   if (S.winSel) {
     const { x0, y0, x1, y1 } = S.winSel;
     const crossing = x1 < x0;
@@ -854,8 +976,8 @@ export function drawOverlay() {
     c.strokeRect(Math.min(x0, x1) + .5, Math.min(y0, y1) + .5, Math.abs(x1 - x0), Math.abs(y1 - y0));
     c.setLineDash([]);
   }
-  if (S.gps && S.D) drawGps(c);
-  if (S.survey && S.D) for (const [i, strong] of [[S.svSel, true], [S.svHover, false]]) {
+  if (S.gps && S.D && !inLayout) drawGps(c);
+  if (S.survey && S.D && !inLayout) for (const [i, strong] of [[S.svSel, true], [S.svHover, false]]) {
     const p = S.survey.pts[i]; if (!p || (!strong && i === S.svSel)) continue;
     const [x, y] = toScreen(p.x, p.y);
     c.strokeStyle = T.sel; c.lineWidth = strong ? 3 : 2;
@@ -946,9 +1068,14 @@ function drawUCS(c, H, T) {
     if (cr.width > 0 && (cr.left - vr.left) < 76) y = Math.max(76, Math.round(cr.top - vr.top) - 12);
   }
   c.strokeStyle = T.cross; c.fillStyle = T.cross; c.lineWidth = 1.2;
+  if (S.view.r) {
+    // 畫面旋轉時，UCS 圖示改指向世界座標的 X / Y 方向
+    c.save(); c.translate(x + L / 2, y - L / 2); c.rotate(S.view.r); c.translate(-(x + L / 2), -(y - L / 2));
+  }
   c.beginPath(); c.moveTo(x, y); c.lineTo(x + L, y); c.moveTo(x, y); c.lineTo(x, y - L); c.stroke();
   c.beginPath(); c.moveTo(x + L + 6, y); c.lineTo(x + L - 2, y - 3.5); c.lineTo(x + L - 2, y + 3.5); c.closePath(); c.fill();
   c.beginPath(); c.moveTo(x, y - L - 6); c.lineTo(x - 3.5, y - L + 2); c.lineTo(x + 3.5, y - L + 2); c.closePath(); c.fill();
+  if (S.view.r) c.restore();
   c.strokeRect(x - 0.5, y - 9.5, 9, 9);
   c.font = '11px Arial'; c.fillText('X', x + L + 4, y - 6); c.fillText('Y', x + 6, y - L - 2);
   c.font = 'bold 8px Arial'; c.fillText('W', x + 0.8, y - 2);
@@ -994,6 +1121,7 @@ export function drawMarkups(c, v, W, H, T, scale = 1) {
     if (m.type === 'line' || m.type === 'cloud') {
       c.beginPath(); c.moveTo(sp[0][0], sp[0][1]);
       for (let i = 1; i < sp.length; i++) bulgeArc(c, sp[i - 1][0], sp[i - 1][1], sp[i][0], sp[i][1], m.type === 'cloud' ? m.b : 0);
+      if (m.type === 'line' && m.closed) c.closePath();
       if (m.type === 'cloud') bulgeArc(c, sp[sp.length - 1][0], sp[sp.length - 1][1], sp[0][0], sp[0][1], m.b);
       c.stroke();
     } else if (m.type === 'text') {
@@ -1007,7 +1135,8 @@ export function drawMarkups(c, v, W, H, T, scale = 1) {
       const [a, b] = sp;
       c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.stroke();
       for (const p of [a, b]) { c.beginPath(); c.arc(p[0], p[1], 3 * scale, 0, Math.PI * 2); c.fill(); }
-      label(c, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, m.label, col, ls);
+      const f = m.lf ?? 0.5;
+      label(c, a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, m.label, col, ls);
     } else if (m.type === 'area') {
       c.beginPath(); sp.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath();
       c.globalAlpha = 0.18; c.fill(); c.globalAlpha = 1; c.stroke();
@@ -1024,6 +1153,20 @@ export function drawMarkups(c, v, W, H, T, scale = 1) {
       }
       const end = nodes[nodes.length - 1];
       label(c, end[0] + 12 * ls, end[1] - 16 * ls, m.label, col, ls, 'left');
+    } else if (m.type === 'circle') {
+      const r = Math.hypot(sp[1][0] - sp[0][0], sp[1][1] - sp[0][1]);
+      c.beginPath(); c.arc(sp[0][0], sp[0][1], r, 0, Math.PI * 2); c.stroke();
+    } else if (m.type === 'leader') {
+      c.beginPath(); sp.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.stroke();
+      if (sp.length > 1) arrowScreen(c, sp[0], sp[1], 12 * scale);
+      const end = sp[sp.length - 1], fs = Math.max(11 * scale, (m.h || 0) * v.s);
+      c.font = `bold ${fs}px ${FONT}`; c.textBaseline = 'middle';
+      const left = sp.length > 1 && sp[sp.length - 2][0] > end[0];
+      const lines = String(m.text || '').split('\n');
+      lines.forEach((l, k) => { const w = c.measureText(l).width; c.fillText(l, left ? end[0] - w - 6 : end[0] + 6, end[1] + (k - (lines.length - 1) / 2) * fs * 1.25); });
+      c.textBaseline = 'alphabetic';
+    } else if (m.type === 'dim') {
+      drawDim(c, m, v, W, H, T, scale);
     } else if (m.type === 'sta') {
       const [a, q] = sp;
       c.setLineDash([5 * scale, 4 * scale]); c.lineWidth = 1.5 * scale;
@@ -1050,6 +1193,74 @@ export function drawMarkups(c, v, W, H, T, scale = 1) {
   }
   c.restore();
 }
+function arrowScreen(c, tip, from, size) {
+  const dx = from[0] - tip[0], dy = from[1] - tip[1], d = Math.hypot(dx, dy) || 1;
+  const ux = dx / d, uy = dy / d, w = size * 0.32;
+  c.beginPath(); c.moveTo(tip[0], tip[1]); c.lineTo(tip[0] + ux * size - uy * w, tip[1] + uy * size + ux * w); c.lineTo(tip[0] + ux * size + uy * w, tip[1] + uy * size - ux * w); c.closePath(); c.fill();
+}
+// 尺寸標註幾何（世界座標）：回傳要畫的線、箭頭與文字位置
+export function dimGeom(m) {
+  const P = m.pts;
+  if (m.kind === 'lin' || m.kind === 'ali') {
+    const [p1, p2, pos] = P;
+    const a = m.kind === 'ali' ? Math.atan2(p2[1] - p1[1], p2[0] - p1[0]) : m.ang;
+    const u = [Math.cos(a), Math.sin(a)], n = [-u[1], u[0]];
+    const off = (pos[0] - p1[0]) * n[0] + (pos[1] - p1[1]) * n[1];
+    const t1 = 0, t2 = (p2[0] - p1[0]) * u[0] + (p2[1] - p1[1]) * u[1];
+    const base = [p1[0] + n[0] * off, p1[1] + n[1] * off];
+    const d1 = [base[0] + u[0] * t1, base[1] + u[1] * t1], d2 = [base[0] + u[0] * t2, base[1] + u[1] * t2];
+    const o2 = (p2[0] - p1[0]) * n[0] + (p2[1] - p1[1]) * n[1];
+    const h = m.h, sgn = (v0) => (off - v0 >= 0 ? 1 : -1);
+    const e1 = [[p1[0] + n[0] * sgn(0) * h * 0.4, p1[1] + n[1] * sgn(0) * h * 0.4], [d1[0] + n[0] * sgn(0) * h * 0.6, d1[1] + n[1] * sgn(0) * h * 0.6]];
+    const e2 = [[p2[0] + n[0] * sgn(o2) * h * 0.4, p2[1] + n[1] * sgn(o2) * h * 0.4], [d2[0] + n[0] * sgn(o2) * h * 0.6, d2[1] + n[1] * sgn(o2) * h * 0.6]];
+    const mid = [(d1[0] + d2[0]) / 2 + n[0] * h * 0.7 * (off >= 0 ? 1 : -1), (d1[1] + d2[1]) / 2 + n[1] * h * 0.7 * (off >= 0 ? 1 : -1)];
+    return { lines: [e1, e2, [d1, d2]], arrows: [[d1, d2], [d2, d1]], text: dimText(Math.abs(t2)), tpos: mid, tang: a, val: Math.abs(t2) };
+  }
+  if (m.kind === 'rad' || m.kind === 'dia') {
+    const [c0, pos] = P, r = m.r;
+    const a = Math.atan2(pos[1] - c0[1], pos[0] - c0[0]);
+    const on = [c0[0] + r * Math.cos(a), c0[1] + r * Math.sin(a)];
+    const st = m.kind === 'dia' ? [c0[0] - r * Math.cos(a), c0[1] - r * Math.sin(a)] : c0;
+    const arrows = [[on, st]]; if (m.kind === 'dia') arrows.push([st, on]);
+    const val = m.kind === 'dia' ? 2 * r : r;
+    return { lines: [[st, on], [on, pos]], arrows, text: (m.kind === 'dia' ? 'Ø' : 'R') + dimText(val), tpos: pos, tang: 0, val, free: true };
+  }
+  if (m.kind === 'ang') {
+    const [vx, p1, p2, pos] = P;
+    const R = Math.hypot(pos[0] - vx[0], pos[1] - vx[1]);
+    let a1 = Math.atan2(p1[1] - vx[1], p1[0] - vx[0]), a2 = Math.atan2(p2[1] - vx[1], p2[0] - vx[0]);
+    const ap = Math.atan2(pos[1] - vx[1], pos[0] - vx[0]);
+    const norm = (x) => ((x % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    let sw = norm(a2 - a1);
+    if (norm(ap - a1) > sw) { [a1, a2] = [a2, a1]; sw = 2 * Math.PI - sw; }
+    const arc = []; const n = Math.max(8, Math.ceil(sw / (Math.PI / 64)));
+    for (let i = 0; i <= n; i++) { const t = a1 + sw * i / n; arc.push([vx[0] + R * Math.cos(t), vx[1] + R * Math.sin(t)]); }
+    const am = a1 + sw / 2, h = m.h;
+    const ends = [[vx[0] + R * Math.cos(a1), vx[1] + R * Math.sin(a1)], [vx[0] + R * Math.cos(a2), vx[1] + R * Math.sin(a2)]];
+    const deg = sw * 180 / Math.PI;
+    return { lines: [arc, [vx, [vx[0] + (R + h * 0.6) * Math.cos(a1), vx[1] + (R + h * 0.6) * Math.sin(a1)]], [vx, [vx[0] + (R + h * 0.6) * Math.cos(a2), vx[1] + (R + h * 0.6) * Math.sin(a2)]]],
+      arrows: [[ends[0], arc[1]], [ends[1], arc[arc.length - 2]]], text: deg.toFixed(2) + '°', tpos: [vx[0] + (R + h * 0.9) * Math.cos(am), vx[1] + (R + h * 0.9) * Math.sin(am)], tang: am - Math.PI / 2, val: deg, poly: true };
+  }
+  return null;
+}
+function drawDim(c, m, v, W, H, T, scale) {
+  const g = dimGeom(m); if (!g) return;
+  const S2 = (p) => toScreen(p[0], p[1], v, W, H);
+  c.lineWidth = 1.3 * scale;
+  for (const ln of g.lines) { c.beginPath(); ln.forEach((p, i) => { const q = S2(p); i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]); }); c.stroke(); }
+  const ah = Math.max(6, Math.min(16, m.h * v.s * 0.9));
+  for (const [tip, from] of g.arrows) arrowScreen(c, S2(tip), S2(from), ah);
+  const fs = m.h * v.s;
+  if (fs < 4) return;
+  const tp = S2(g.tpos);
+  let ang = -(g.tang - (v.r || 0));
+  ang = Math.atan2(Math.sin(ang), Math.cos(ang));
+  if (ang > Math.PI / 2) ang -= Math.PI; else if (ang < -Math.PI / 2) ang += Math.PI;
+  c.save(); c.translate(tp[0], tp[1]); if (!g.free) c.rotate(ang);
+  c.font = `${fs}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.lineWidth = 3; c.strokeStyle = T.bg; c.strokeText(g.text, 0, 0); c.fillText(g.text, 0, 0);
+  c.restore(); c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+}
 function label(c, x, y, text, col, scale = 1, align = 'center') {
   c.font = `bold ${13 * scale}px ${FONT}`;
   const lines = String(text).split('\n');
@@ -1066,6 +1277,7 @@ function label(c, x, y, text, col, scale = 1, align = 'center') {
 export { label as drawLabel };
 function markupKey() { return S.file ? 'mk:' + S.file.name + ':' + S.file.size : null; }
 function loadMarkups() { const k = markupKey(); return k ? store.get(k, []) : []; }
+export function saveCalib() { if (S.file) store.set('cal:' + S.file.name + ':' + S.file.size, S.calib || null); }
 export function saveMarkups() { const k = markupKey(); if (k) store.set(k, S.markups); }
 export function addMarkup(m) { S.markups.push(m); S.redo = []; saveMarkups(); drawOverlay(); }
 
@@ -1109,7 +1321,7 @@ function primDist(D, i, x, y) {
   return best;
 }
 export function pickEnt(sx, sy, ap = S.touch ? 12 : 5) {
-  const D = S.D; if (!D) return -1;
+  const D = S.D; if (!D || S.layout != null) return -1;
   const [x, y] = toWorld(sx, sy);
   const tol = ap / S.view.s;
   let best = -1, bd = Infinity;
@@ -1192,7 +1404,7 @@ function entCrossesRect(e, x0, y0, x1, y1) {
 
 export function findSnap(sx, sy) {
   const D = S.D;
-  if (!D || !settings.osnap) return null;
+  if (!D || !settings.osnap || S.layout != null) return null;
   const ap = S.touch ? 22 : 10;
   const [x, y] = toWorld(sx, sy);
   const tol = ap / S.view.s;

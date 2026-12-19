@@ -82,7 +82,7 @@ function collectStrings(root) {
 }
 
 function fixEncoding(db, mode) {
-  const refs = collectStrings({ t: db.tables, e: db.entities });
+  const refs = collectStrings({ t: db.tables, e: db.entities, l: db.objects?.LAYOUT || [] });
   const cands = [];
   for (const [o, k] of refs) {
     const b = toBytes(o[k]);
@@ -240,13 +240,14 @@ function build(db) {
   }
 
   // 輸出緩衝
-  const pts = [];          // x,y
-  const pk = [], pl = [], pc = [], plt = [], pls = [], plw = [], ps = [], pn = [], pf = [], pe = [];
-  const pcx = [], pcy = [], prs = [], prn = [];
-  const rings = [];
-  const texts = [];
-  const ents = [];
+  // （每個圖面集合——模型、各配置——各自一組，由 runSet 重設）
+  let pts, pk, pl, pc, plt, pls, plw, ps, pn, pf, pe, pcx, pcy, prs, prn, rings, texts, ents;
+  const resetBuffers = () => {
+    pts = []; pk = []; pl = []; pc = []; plt = []; pls = []; plw = []; ps = []; pn = []; pf = []; pe = [];
+    pcx = []; pcy = []; prs = []; prn = []; rings = []; texts = []; ents = [];
+  };
   const blockCount = new Map();
+  let countBlocks = true;
 
   let cur = null; // 目前頂層物件的繪製資訊
 
@@ -793,7 +794,7 @@ function build(db) {
       case 'INSERT': {
         if (depth > 20) break;
         const name = e.name || '';
-        if (depth === 0 && name && name[0] !== '*') blockCount.set(name, (blockCount.get(name) || 0) + 1);
+        if (depth === 0 && countBlocks && name && name[0] !== '*') blockCount.set(name, (blockCount.get(name) || 0) + 1);
         const blk = blocks.get(name.toUpperCase());
         const sub = { inBlock: true, layer: st.li, color: st.color, lt: st.lt, lw: st.lw, lts: st.lts };
         if (blk && blk.entities) {
@@ -965,80 +966,133 @@ function build(db) {
     };
   }
 
-  // ---- 執行
+  // ---- 執行（一個圖面集合：模型空間或某一個配置）
   const top = { inBlock: false, layer: layerIdx.get('0'), color: -7, lt: 0, lw: -3, lts: 1 };
-  const all = db.entities || [];
-  const total = all.length;
-  for (let i = 0; i < total; i++) {
-    const e = all[i];
-    if (e.isInPaperSpace) continue;
-    if (e.type === 'VIEWPORT' || e.type === 'ATTRIB' || e.type === 'SEQEND' || e.type === 'VERTEX') continue;
-    const st = style(e, top);
-    const entIdx = ents.length;
-    cur = { ent: entIdx };
-    const before = pk.length, beforeT = texts.length;
-    try { emit(e, ID, top, 0); } catch (err) { /* 單一物件失敗不影響整張圖 */ }
-    if (pk.length === before && texts.length === beforeT) { continue; }
-    const info = entInfo(e, st);
-    if ((e.type === 'SPLINE' || e.type === 'ELLIPSE') && info.p.len == null) {
-      let l = 0;
-      for (let k = before; k < pk.length; k++) {
-        const s0 = ps[k], n0 = pn[k];
-        for (let j = 1; j < n0; j++) l += Math.hypot(pts[2 * (s0 + j)] - pts[2 * (s0 + j - 1)], pts[2 * (s0 + j) + 1] - pts[2 * (s0 + j - 1) + 1]);
+  const layerByHandle = new Map();
+  (db.tables.LAYER?.entries || []).forEach(l => { if (l.handle) layerByHandle.set(String(l.handle).toUpperCase(), layerIdx.get((l.name || '').toUpperCase())); });
+  function runSet(all, label, paper) {
+    resetBuffers();
+    const viewports = [];
+    const total = all.length;
+    for (let i = 0; i < total; i++) {
+      const e = all[i];
+      if (!paper && e.isInPaperSpace) continue;
+      if (e.type === 'ATTRIB' || e.type === 'SEQEND' || e.type === 'VERTEX') continue;
+      const st = style(e, top);
+      const entIdx = ents.length;
+      cur = { ent: entIdx };
+      const before = pk.length, beforeT = texts.length;
+      if (e.type === 'VIEWPORT') {
+        if (!paper || e.viewportId === 1 || !(e.width > 0) || !(e.height > 0)) continue;
+        if (e.statusBitFlags & 131072) continue; // 視埠關閉
+        const c = e.viewportCenter, w = e.width, h = e.height;
+        addPoly([c.x - w / 2, c.y - h / 2, c.x + w / 2, c.y - h / 2, c.x + w / 2, c.y + h / 2, c.x - w / 2, c.y + h / 2], true, ID, st, { real: true });
+        let tw = e.viewTwistAngle || 0; if (Math.abs(tw) > 7) tw = tw * Math.PI / 180;
+        viewports.push({
+          c: [c.x, c.y], w, h, mc: [e.displayCenter?.x ?? 0, e.displayCenter?.y ?? 0], vh: e.viewHeight || h, twist: tw,
+          frozen: (e.frozenLayerIds || []).map(hd => layerByHandle.get(String(hd).toUpperCase())).filter(v => v != null),
+          layer: st.li,
+        });
+        ents.push({ t: 'VIEWPORT', h: e.handle, l: st.li, c: 'ByLayer', rgb: st.color, lt: 'ByLayer', lw: -1, p: { center: [c.x, c.y], width: w, height: h, scale: e.viewHeight ? h / e.viewHeight : null } });
+        continue;
       }
-      info.p.len = l;
+      try { emit(e, ID, top, 0); } catch (err) { /* 單一物件失敗不影響整張圖 */ }
+      if (pk.length === before && texts.length === beforeT) { continue; }
+      const info = entInfo(e, st);
+      if ((e.type === 'SPLINE' || e.type === 'ELLIPSE') && info.p.len == null) {
+        let l = 0;
+        for (let k = before; k < pk.length; k++) {
+          const s0 = ps[k], n0 = pn[k];
+          for (let j = 1; j < n0; j++) l += Math.hypot(pts[2 * (s0 + j)] - pts[2 * (s0 + j - 1)], pts[2 * (s0 + j) + 1] - pts[2 * (s0 + j - 1) + 1]);
+        }
+        info.p.len = l;
+      }
+      ents.push(info);
+      if (i % 5000 === 0) progress(`${label}… ${Math.round(i / total * 100)}%`);
     }
-    ents.push(info);
-    if (i % 5000 === 0) progress(`建立圖形… ${Math.round(i / total * 100)}%`);
+
+    // ---- 範圍與原點平移
+    const n = pk.length;
+    const ext = [Infinity, Infinity, -Infinity, -Infinity];
+    const P = new Float64Array(pts);
+    const pb = new Float64Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const b = [Infinity, Infinity, -Infinity, -Infinity];
+      const s0 = ps[i], cnt = pn[i];
+      for (let j = 0; j < cnt; j++) bboxUpdate(b, P[2 * (s0 + j)], P[2 * (s0 + j) + 1]);
+      pb.set(b, i * 4);
+      if (!(pf[i] & (4 | 16))) { bboxUpdate(ext, b[0], b[1]); bboxUpdate(ext, b[2], b[3]); }
+    }
+    for (const t of texts) { bboxUpdate(ext, t.bb[0], t.bb[1]); bboxUpdate(ext, t.bb[2], t.bb[3]); }
+    if (!isFinite(ext[0])) { ext[0] = ext[1] = 0; ext[2] = ext[3] = 100; }
+    const ox = (ext[0] + ext[2]) / 2, oy = (ext[1] + ext[3]) / 2;
+    const diag = Math.hypot(ext[2] - ext[0], ext[3] - ext[1]) || 100;
+    // 建構線 / 射線延伸
+    for (let i = 0; i < n; i++) {
+      if (!(pf[i] & (4 | 16))) continue;
+      const s0 = ps[i];
+      const x = P[2 * s0], y = P[2 * s0 + 1], dx = P[2 * s0 + 2] - x, dy = P[2 * s0 + 3] - y;
+      const d = Math.hypot(dx, dy) || 1, big = diag * 20;
+      const ux = dx / d * big, uy = dy / d * big;
+      if (pf[i] & 4) { P[2 * s0] = x - ux; P[2 * s0 + 1] = y - uy; }
+      P[2 * s0 + 2] = x + ux; P[2 * s0 + 3] = y + uy;
+      const b = [Infinity, Infinity, -Infinity, -Infinity];
+      bboxUpdate(b, P[2 * s0], P[2 * s0 + 1]); bboxUpdate(b, P[2 * s0 + 2], P[2 * s0 + 3]);
+      pb.set(b, i * 4);
+    }
+    for (let i = 0; i < P.length; i += 2) { P[i] -= ox; P[i + 1] -= oy; }
+    for (let i = 0; i < n; i++) { pb[4 * i] -= ox; pb[4 * i + 1] -= oy; pb[4 * i + 2] -= ox; pb[4 * i + 3] -= oy; }
+    const CX = new Float64Array(pcx), CY = new Float64Array(pcy);
+    for (let i = 0; i < n; i++) { CX[i] -= ox; CY[i] -= oy; }
+    for (const t of texts) { t.x -= ox; t.y -= oy; t.bb[0] -= ox; t.bb[1] -= oy; t.bb[2] -= ox; t.bb[3] -= oy; }
+    for (const v of viewports) { v.c[0] -= ox; v.c[1] -= oy; }
+    const set = {
+      pts: P, pk: new Uint8Array(pk), pl: new Int32Array(pl), pc: new Int32Array(pc), plt: new Int32Array(plt),
+      pls: new Float64Array(pls), plw: new Int16Array(plw), ps: new Int32Array(ps), pn: new Int32Array(pn),
+      pf: new Uint8Array(pf), pe: new Int32Array(pe), pb, pcx: CX, pcy: CY, prs: new Int32Array(prs), prn: new Int32Array(prn),
+      rings: new Int32Array(rings), texts, ents,
+      origin: [ox, oy], ext: [ext[0] - ox, ext[1] - oy, ext[2] - ox, ext[3] - oy], viewports,
+    };
+    const transfer = [P.buffer, pb.buffer, CX.buffer, CY.buffer, set.pk.buffer, set.pl.buffer, set.pc.buffer, set.plt.buffer, set.pls.buffer, set.plw.buffer, set.ps.buffer, set.pn.buffer, set.pf.buffer, set.pe.buffer, set.prs.buffer, set.prn.buffer, set.rings.buffer];
+    return { set, transfer, total };
   }
 
-  // ---- 範圍與原點平移
-  const n = pk.length;
-  const ext = [Infinity, Infinity, -Infinity, -Infinity];
-  const P = new Float64Array(pts);
-  const pb = new Float64Array(n * 4);
-  for (let i = 0; i < n; i++) {
-    const b = [Infinity, Infinity, -Infinity, -Infinity];
-    const s0 = ps[i], cnt = pn[i];
-    for (let j = 0; j < cnt; j++) bboxUpdate(b, P[2 * (s0 + j)], P[2 * (s0 + j) + 1]);
-    pb.set(b, i * 4);
-    if (!(pf[i] & (4 | 16))) { bboxUpdate(ext, b[0], b[1]); bboxUpdate(ext, b[2], b[3]); }
+  // 模型空間
+  // 模型空間：只取屬於 *Model_Space 的物件（有些 DXF 會把配置裡的物件也列在 entities）
+  const modelBR = (db.tables.BLOCK_RECORD?.entries || []).find(b => (b.name || '').toUpperCase() === '*MODEL_SPACE');
+  const modelH = modelBR?.handle ? String(modelBR.handle).toUpperCase() : null;
+  const paperH = new Set((db.tables.BLOCK_RECORD?.entries || []).filter(b => /^\*PAPER_SPACE/i.test(b.name || '')).map(b => String(b.handle).toUpperCase()));
+  const modelList = (db.entities || []).filter(e => {
+    const o = e.ownerBlockRecordSoftId != null ? String(e.ownerBlockRecordSoftId).toUpperCase() : null;
+    if (o && paperH.has(o)) return false;
+    if (o && modelH && o !== modelH && o !== '0') return false;
+    return true;
+  });
+  const model = runSet(modelList, '建立圖形', false);
+  countBlocks = false;
+  // 配置（圖紙空間）：每個配置的內容在對應的 *Paper_Space 圖塊
+  const layoutObjs = (db.objects?.LAYOUT || []).filter(l => (l.layoutName || '').toUpperCase() !== 'MODEL').sort((a, b) => (a.tabOrder || 0) - (b.tabOrder || 0));
+  const brByLayout = new Map();
+  for (const b of db.tables.BLOCK_RECORD?.entries || []) if (b.layout) brByLayout.set(String(b.layout).toUpperCase(), b);
+  const layoutSets = [];
+  const transfer = [...model.transfer];
+  for (const L of layoutObjs) {
+    const br = brByLayout.get(String(L.handle).toUpperCase());
+    const list = br?.entities || [];
+    if (!list.length) { layoutSets.push({ name: L.layoutName, empty: true }); continue; }
+    try {
+      const r = runSet(list, `建立配置「${L.layoutName}」`, true);
+      const lim = [L.minLimit, L.maxLimit];
+      const ok = lim[0] && lim[1] && Math.abs(lim[0].x) < 1e15 && lim[1].x > lim[0].x && lim[1].y > lim[0].y;
+      r.set.paper = ok ? [lim[0].x - r.set.origin[0], lim[0].y - r.set.origin[1], lim[1].x - r.set.origin[0], lim[1].y - r.set.origin[1]] : null;
+      r.set.name = L.layoutName;
+      layoutSets.push(r.set);
+      transfer.push(...r.transfer);
+    } catch (err) { layoutSets.push({ name: L.layoutName, empty: true, error: String(err.message || err) }); }
   }
-  for (const t of texts) { bboxUpdate(ext, t.bb[0], t.bb[1]); bboxUpdate(ext, t.bb[2], t.bb[3]); }
-  if (!isFinite(ext[0])) { ext[0] = ext[1] = 0; ext[2] = ext[3] = 100; }
-  const ox = (ext[0] + ext[2]) / 2, oy = (ext[1] + ext[3]) / 2;
-  const diag = Math.hypot(ext[2] - ext[0], ext[3] - ext[1]) || 100;
-  // 建構線 / 射線延伸
-  for (let i = 0; i < n; i++) {
-    if (!(pf[i] & (4 | 16))) continue;
-    const s0 = ps[i];
-    const x = P[2 * s0], y = P[2 * s0 + 1], dx = P[2 * s0 + 2] - x, dy = P[2 * s0 + 3] - y;
-    const d = Math.hypot(dx, dy) || 1, big = diag * 20;
-    const ux = dx / d * big, uy = dy / d * big;
-    if (pf[i] & 4) { P[2 * s0] = x - ux; P[2 * s0 + 1] = y - uy; }
-    P[2 * s0 + 2] = x + ux; P[2 * s0 + 3] = y + uy;
-    const b = [Infinity, Infinity, -Infinity, -Infinity];
-    bboxUpdate(b, P[2 * s0], P[2 * s0 + 1]); bboxUpdate(b, P[2 * s0 + 2], P[2 * s0 + 3]);
-    pb.set(b, i * 4);
-  }
-  for (let i = 0; i < P.length; i += 2) { P[i] -= ox; P[i + 1] -= oy; }
-  for (let i = 0; i < n; i++) { pb[4 * i] -= ox; pb[4 * i + 1] -= oy; pb[4 * i + 2] -= ox; pb[4 * i + 3] -= oy; }
-  const CX = new Float64Array(pcx), CY = new Float64Array(pcy);
-  for (let i = 0; i < n; i++) { CX[i] -= ox; CY[i] -= oy; }
-  for (const t of texts) { t.x -= ox; t.y -= oy; t.bb[0] -= ox; t.bb[1] -= oy; t.bb[2] -= ox; t.bb[3] -= oy; }
-
-  // 版面（配置）名稱
-  const layouts = (db.objects?.LAYOUT || []).map(l => l.layoutName || l.name).filter(s => s && s.toUpperCase() !== 'MODEL');
-
-  const data = {
-    pts: P, pk: new Uint8Array(pk), pl: new Int32Array(pl), pc: new Int32Array(pc), plt: new Int32Array(plt),
-    pls: new Float64Array(pls), plw: new Int16Array(plw), ps: new Int32Array(ps), pn: new Int32Array(pn),
-    pf: new Uint8Array(pf), pe: new Int32Array(pe), pb, pcx: CX, pcy: CY, prs: new Int32Array(prs), prn: new Int32Array(prn),
-    rings: new Int32Array(rings), texts, ents, layers, ltypes,
-    origin: [ox, oy], ext: [ext[0] - ox, ext[1] - oy, ext[2] - ox, ext[3] - oy],
-    blockCount: [...blockCount.entries()].sort((a, b) => b[1] - a[1]), layouts,
-    entTotal: total,
-  };
-  const transfer = [P.buffer, pb.buffer, CX.buffer, CY.buffer, data.pk.buffer, data.pl.buffer, data.pc.buffer, data.plt.buffer, data.pls.buffer, data.plw.buffer, data.ps.buffer, data.pn.buffer, data.pf.buffer, data.pe.buffer, data.prs.buffer, data.prn.buffer, data.rings.buffer];
+  const data = Object.assign(model.set, {
+    layers, ltypes, blockCount: [...blockCount.entries()].sort((a, b) => b[1] - a[1]),
+    layouts: layoutSets.map(l => l.name), layoutSets, entTotal: model.total,
+  });
   return { data, transfer };
 }

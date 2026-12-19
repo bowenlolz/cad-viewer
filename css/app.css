@@ -408,3 +408,7 @@ body.rib-min.rib-pop #ribbon { display: block; position: absolute; left: 0; righ
   #ribtabs { height: 32px; }
   .drop button { padding: 11px 16px; }
 }
+
+/* 比例校正標示 */
+.calchip{background:#7a4b00;color:#ffd58a;border:1px solid #c98a1a;border-radius:3px;font-size:11px;padding:1px 7px;margin-right:6px;cursor:pointer;white-space:nowrap}
+.calchip:hover{background:#94600d}
