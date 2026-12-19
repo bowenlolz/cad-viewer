@@ -1,5 +1,5 @@
 // 離線快取：第一次開啟後，沒有網路也能使用
-const VERSION = 'cadv-1.6.0';
+const VERSION = 'cadv-1.7.0';
 const FILES = [
   './', 'index.html', 'css/app.css', 'js/app.js', 'js/commands.js', 'js/worker.js', 'js/aci.js',
   'samples/road-pipeline-twd97.dxf',

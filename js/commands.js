@@ -105,7 +105,7 @@ function applyOrtho(p, base) {
 
 // ================================================================ 指令執行
 const CMDS = {};
-const LAYOUT_OK = new Set(['ZOOM', 'PAN', 'REGEN', 'THEME', 'PLOT', 'PNGOUT', 'HELP', 'DOCS', 'OPTIONS', 'ABOUT', 'ABOUTFILE', 'OPEN', 'LAYER', 'LAYON', 'DXFOUT', 'SAMPLE', 'DESELECT', 'PROPERTIES', 'UNITS', 'VIEW', 'LAYWALK']);
+const LAYOUT_OK = new Set(['ZOOM', 'PAN', 'REGEN', 'THEME', 'PLOT', 'PNGOUT', 'HELP', 'DOCS', 'OPTIONS', 'ABOUT', 'ABOUTFILE', 'OPEN', 'LAYER', 'LAYON', 'DXFOUT', 'SAMPLE', 'DESELECT', 'PROPERTIES', 'UNITS', 'VIEW', 'LAYWALK', 'PUBLISH']);
 const ALIAS = {};
 function def(name, aliases, fn, needDoc = true) {
   CMDS[name] = { name, fn, needDoc };
@@ -473,7 +473,7 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   if (!w) location.href = url;
 }, false);
 def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '1.6.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.7.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -2212,7 +2212,7 @@ const CMD_DESC = {
   DIMANGULAR: '角度（兩條線夾角或三點）', QSELECT: '快速選取（依類型、圖層、顏色、圖塊、文字、長度）', SELECTSIMILAR: '選取類似物件',
   DATAEXTRACTION: '圖塊屬性擷取（匯出 Excel / CSV）', ROTV: '旋轉畫面對齊道路（點一條線）', PLAN: '重設畫面旋轉', VIEW: '具名視圖（儲存 / 切換畫面）',
   LAYWALK: '逐一檢視圖層', RECTANG: '畫矩形（標註層）', CIRCLE: '畫圓（標註層）', LEADER: '引線箭頭＋文字', MKMOVE: '移動標註', MKCOPY: '複製標註',
-  MKERASE: '刪除標註', SCALECAL: '比例校正（兩點＋實際長度）',
+  MKERASE: '刪除標註', SCALECAL: '比例校正（兩點＋實際長度）', PUBLISH: '批次出圖（一次多張：沿線分張、格狀、配置、視圖 → 多頁 PDF / PNG）',
 };
 let sugList = [], sugIdx = -1;
 const sugOpen = () => !A.$('#cmdsug').hidden;
@@ -2511,7 +2511,7 @@ function helpDialog() {
     ['QM', '', '快速量測（游標四方向距離）'], ['DLI / DAL', '', '線性 / 對齊尺寸標註'], ['DAN / 角度', '', '角度標註'], ['DRA / DDI', '', '半徑 / 直徑'],
     ['QSELECT', '', '快速選取'], ['SELECTSIMILAR', '', '選取類似'], ['DATAEXTRACTION', '', '圖塊屬性擷取 → Excel'],
     ['ROTV / PLAN', '', '旋轉畫面對齊道路 / 轉回'], ['V / VIEW', '', '具名視圖'], ['LAYWALK', '', '逐一檢視圖層'], ['SCALECAL', '', '比例校正'],
-    ['REC / C / LE', '', '矩形 / 圓 / 引線（標註層）'], ['M / CO / E', '', '移動 / 複製 / 刪除標註'],
+    ['PUBLISH', '', '批次出圖：一次多張 PDF / PNG'], ['REC / C / LE', '', '矩形 / 圓 / 引線（標註層）'], ['M / CO / E', '', '移動 / 複製 / 刪除標註'],
     ['MEA', '', '量長度（各段＋合計）'], ['OLEN', '', '物件長度（可累加）'], ['PLEN', '', '沿線長度'], ['PT', '', '點位 P1、P2…'], ['PTLIST', '', '點位表 / 定位座標'],
     ['DI / DIST', '', '量距離（M 多點累計）'], ['AA / AREA', '', '量面積，O 點選封閉物件'], ['ID', '', '點位座標'], ['LI / LIST', '', '列示物件資料'],
     ['TLEN', '', '選取物件的長度、面積統計（依圖層）'], ['BCOUNT', '', '圖塊數量統計'], ['FIND', '', '尋找圖面文字'],
@@ -2701,6 +2701,311 @@ def('PLOTMOVE', [], async () => {
     st.center = p; st.range = 'center';
   } finally { setTimeout(printScaleDialog, 0); }
 });
+
+// ================================================================ 批次出圖（一次多張）
+// 頁面：{ kind:'model', cx, cy, r, name } 或 { kind:'layout', li, name }
+let pubPages = [];
+const pubKey = () => 'pub:' + S.file.name + ':' + S.file.size;
+function pubSettings() {
+  return Object.assign({ paper: 'A3', ori: 'landscape', scale: '500', custom: '', color: 'mono', mk: true, lwt: settings.lwt, dpi: 200, overlap: 10, title: true }, A.store.get('pubSet', {}));
+}
+function pageJob(st, pg) {
+  let [pw, ph] = PAPERS[st.paper]; if (st.ori === 'portrait') [pw, ph] = [ph, pw];
+  pw -= 2 * PRINT_MARGIN; ph -= 2 * PRINT_MARGIN;
+  const D = S.D;
+  let cx, cy, r = 0, upm, label;
+  if (pg.kind === 'layout') {
+    const L = D.layoutSets[pg.li]; if (!L || L.empty) return null;
+    const p = L.paper || L.ext; cx = (p[0] + p[2]) / 2; cy = (p[1] + p[3]) / 2;
+    const bw = p[2] - p[0], bh = p[3] - p[1];
+    const fitU = Math.max(bw / pw, bh / ph) * 1.0;
+    upm = fitU <= 1.0001 ? 1 : fitU; label = upm === 1 ? '1:1（配置）' : '符合紙張';
+  } else {
+    cx = pg.cx; cy = pg.cy; r = pg.r || 0;
+    const N = st.scale === 'custom' ? parseFloat(st.custom) : +st.scale;
+    if (!(N > 0)) return null;
+    upm = N / 1000 / LENK(); label = `1:${N.toLocaleString()}`;
+  }
+  const c = Math.cos(r), n = Math.sin(r), ww = pw * upm, wh = ph * upm;
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [cx + c * a * ww / 2 - n * b * wh / 2, cy + n * a * ww / 2 + c * b * wh / 2]);
+  let pxmm = st.dpi / 25.4, W = Math.round(pw * pxmm), H = Math.round(ph * pxmm);
+  const maxPx = S.ios ? 16e6 : 60e6;
+  if (W * H > maxPx) { const f = Math.sqrt(maxPx / (W * H)); W = Math.floor(W * f); H = Math.floor(H * f); pxmm *= f; }
+  return { pw, ph, upm, ww, wh, cx, cy, r, W, H, pxmm, label, corners, li: pg.kind === 'layout' ? pg.li : null };
+}
+def('PUBLISH', ['批次出圖', '多張輸出', 'BATCHPLOT', 'PUB'], async () => publishDialog());
+function publishDialog() {
+  const D = S.D;
+  const st = pubSettings();
+  if (!pubPages.length || pubPages._file !== pubKey()) { pubPages = A.store.get(pubKey(), []); pubPages._file = pubKey(); }
+  const savePages = () => { const a = pubPages.map(p => ({ ...p })); A.store.set(pubKey(), a); };
+  const layouts = D.layoutSets.map((L, i) => [i, L]).filter(([, L]) => !L.empty);
+  const views = A.store.get('views:' + S.file.name + ':' + S.file.size, []);
+  const d = dialog('批次出圖（一次多張）', `
+    <div class="grid2" style="grid-template-columns:1fr 1fr 1fr;gap:6px 12px">
+      <label class="row">紙張 <select id="pbP">${Object.keys(PAPERS).map(k => `<option ${k === st.paper ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+      <label class="row">方向 <select id="pbO"><option value="landscape">橫向</option><option value="portrait">直向</option></select></label>
+      <label class="row">比例 <select id="pbS">${PSCALES.map(n => `<option value="${n}">1:${n}</option>`).join('')}<option value="custom">自訂…</option></select></label>
+      <label class="row" id="pbCw" hidden>1: <input type="number" id="pbC" min="1" step="any" style="width:80px" value="${esc(st.custom)}"></label>
+      <label class="row">色彩 <select id="pbCol"><option value="mono">白底黑線</option><option value="light">白底彩色</option></select></label>
+      <label class="row">品質 <select id="pbD"><option value="150">150 dpi</option><option value="200">200 dpi</option><option value="300">300 dpi</option></select></label>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:12px;margin:4px 0 8px">
+      <label class="row" style="margin:0"><input type="checkbox" id="pbMk" ${st.mk ? 'checked' : ''}> 包含標註</label>
+      <label class="row" style="margin:0"><input type="checkbox" id="pbLw" ${st.lwt ? 'checked' : ''}> 線寬</label>
+      <label class="row" style="margin:0"><input type="checkbox" id="pbT" ${st.title ? 'checked' : ''}> 圖面左下標示頁名</label>
+    </div>
+    <fieldset><legend>加入圖紙</legend>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">
+        <button class="btn" type="button" data-add="along" title="點一條道路中心線或管線，依比例自動切成多張，每張轉正對齊線">沿線自動分張…</button>
+        <button class="btn" type="button" data-add="grid" title="把整張圖依比例切成格狀多張">整張圖格狀分張</button>
+        <button class="btn" type="button" data-add="place" title="在圖上一張一張點選圖框中心">在圖上放圖框…</button>
+        <button class="btn" type="button" data-add="view">目前畫面</button>
+        ${views.length ? `<button class="btn" type="button" data-add="views">具名視圖（${views.length}）</button>` : ''}
+        ${layouts.length ? `<button class="btn" type="button" data-add="layouts">所有配置（${layouts.length}）</button>` : ''}
+      </div>
+      <label class="row" style="margin-top:6px">沿線分張重疊 <input type="number" id="pbOv" min="0" max="40" step="1" style="width:60px" value="${st.overlap}"> mm（紙面）</label>
+    </fieldset>
+    <div class="tablebox" style="max-height:28vh;margin-top:8px"><table class="ltab" id="pbTab"></table></div>
+    <div id="pbInfo" class="small" style="margin-top:6px"></div>
+    <p class="small muted" style="margin:4px 0 0">畫面上橘色框是每張的範圍。「列印 / PDF」會一次出成多頁，在列印視窗選「另存為 PDF」就是一份多頁 PDF；印表機請選「實際大小」。</p>`,
+    `<span class="left"><button class="btn" data-a="clear">清空</button><button class="btn" data-a="png">匯出 PNG（ZIP）</button></span><button class="btn" data-cancel>關閉</button><button class="btn" data-go>列印 / PDF</button>`,
+    { width: 640, onClose: () => { S.ovHook = null; drawOverlay(); } });
+  const q = (x) => d.el.querySelector(x);
+  q('#pbO').value = st.ori; q('#pbS').value = st.scale; q('#pbCol').value = st.color; q('#pbD').value = String(st.dpi);
+  const read = () => {
+    Object.assign(st, { paper: q('#pbP').value, ori: q('#pbO').value, scale: q('#pbS').value, custom: q('#pbC').value, color: q('#pbCol').value, dpi: +q('#pbD').value, mk: q('#pbMk').checked, lwt: q('#pbLw').checked, title: q('#pbT').checked, overlap: Math.max(0, +q('#pbOv').value || 0) });
+    q('#pbCw').hidden = st.scale !== 'custom';
+    A.store.set('pubSet', st);
+  };
+  const draw = () => {
+    read();
+    q('#pbTab').innerHTML = pubPages.length ? `<tr><th>#</th><th>名稱</th><th>內容</th><th></th></tr>` + pubPages.map((p, i) => `<tr class="click" data-i="${i}"><td class="num">${i + 1}</td><td><input type="text" data-name="${i}" value="${esc(p.name || '')}" style="width:100%;min-width:120px"></td><td class="muted">${p.kind === 'layout' ? '配置 ' + esc(D.layoutSets[p.li]?.name || '') : (p.r ? '模型・旋轉 ' + (p.r * 180 / Math.PI).toFixed(1) + '°' : '模型')}</td><td class="c" style="white-space:nowrap"><button class="ibtn" data-up="${i}" title="上移">↑</button><button class="ibtn" data-dn="${i}" title="下移">↓</button><button class="ibtn" data-del="${i}" title="刪除">×</button></td></tr>`).join('')
+      : '<tr><td class="muted">還沒有圖紙。用上面的按鈕加入，例如「沿線自動分張」。</td></tr>';
+    const jobs = pubPages.map(p => pageJob(st, p));
+    q('#pbInfo').textContent = pubPages.length ? `共 ${pubPages.length} 張，${st.paper} ${st.ori === 'landscape' ? '橫向' : '直向'}，比例 ${st.scale === 'custom' ? '1:' + st.custom : '1:' + st.scale}（配置頁為 1:1）。` : '';
+    S.ovHook = S.layout != null ? null : (c) => {
+      jobs.forEach((j, i) => {
+        if (!j || pubPages[i].kind !== 'model') return;
+        const cs = j.corners.map(p => toScreen(p[0], p[1]));
+        c.strokeStyle = '#ff9f1a'; c.lineWidth = 2; c.setLineDash([8, 5]);
+        c.beginPath(); cs.forEach((p, k) => k ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); c.stroke(); c.setLineDash([]);
+        c.fillStyle = 'rgba(255,159,26,.05)'; c.fill();
+        const m = [(cs[0][0] + cs[2][0]) / 2, (cs[0][1] + cs[2][1]) / 2];
+        c.font = 'bold 14px sans-serif'; const t = String(i + 1); const w = c.measureText(t).width + 12;
+        c.fillStyle = '#ff9f1a'; c.fillRect(m[0] - w / 2, m[1] - 10, w, 20); c.fillStyle = '#000'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, m[0], m[1]); c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+      });
+    };
+    drawOverlay();
+    d.place();
+  };
+  draw();
+  d.el.addEventListener('change', (e) => { if (e.target.dataset.name != null) { pubPages[+e.target.dataset.name].name = e.target.value; savePages(); return; } draw(); });
+  q('#pbTab').addEventListener('click', (e) => {
+    const t = e.target;
+    if (t.dataset.del != null) { pubPages.splice(+t.dataset.del, 1); savePages(); draw(); return; }
+    if (t.dataset.up != null || t.dataset.dn != null) {
+      const i = +(t.dataset.up ?? t.dataset.dn), j = i + (t.dataset.up != null ? -1 : 1);
+      if (j < 0 || j >= pubPages.length) return;
+      [pubPages[i], pubPages[j]] = [pubPages[j], pubPages[i]]; savePages(); draw(); return;
+    }
+    if (t.tagName === 'INPUT') return;
+    const r = t.closest('[data-i]'); if (!r) return;
+    const p = pubPages[+r.dataset.i], j = pageJob(st, p); if (!j) return;
+    if (p.kind === 'layout') { setLayout(p.li); return; }
+    if (S.layout != null) setLayout(null);
+    pushView(); Object.assign(S.view, { cx: p.cx, cy: p.cy, r: p.r || 0, s: Math.min(S.W / j.ww, S.H / j.wh) * 0.9 }); updateViewDecor(); requestRender();
+  });
+  const addPages = (arr) => { for (const p of arr) pubPages.push(p); savePages(); draw(); msg(`已加入 ${arr.length} 張，共 ${pubPages.length} 張。`); };
+  q('fieldset').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-add]')?.dataset.add; if (!a) return;
+    read();
+    const base = pubPages.length;
+    if (a === 'view') { if (S.layout != null) addPages([{ kind: 'layout', li: S.layout, name: D.layoutSets[S.layout].name }]); else addPages([{ kind: 'model', cx: S.view.cx, cy: S.view.cy, r: S.view.r || 0, name: `第 ${base + 1} 張` }]); }
+    else if (a === 'views') addPages(views.map(v => v.layout != null ? { kind: 'layout', li: v.layout, name: v.name } : { kind: 'model', cx: v.cx, cy: v.cy, r: v.r || 0, name: v.name }));
+    else if (a === 'layouts') addPages(layouts.map(([i, L]) => ({ kind: 'layout', li: i, name: L.name })));
+    else if (a === 'grid') {
+      const j0 = pageJob(st, { kind: 'model', cx: 0, cy: 0, r: 0 }); if (!j0) { msg('比例錯誤。', 'err'); return; }
+      const e2 = D.ext, nx = Math.max(1, Math.ceil((e2[2] - e2[0]) / j0.ww)), ny = Math.max(1, Math.ceil((e2[3] - e2[1]) / j0.wh));
+      if (nx * ny > 60) { msg(`這個比例要 ${nx * ny} 張，太多了，請改用較小的比例（例如 1:${(+st.scale || 500) * 2}）或沿線分張。`, 'err'); return; }
+      const ox = (e2[0] + e2[2]) / 2 - nx * j0.ww / 2, oy = (e2[1] + e2[3]) / 2 + ny * j0.wh / 2;
+      const arr = [];
+      for (let yi = 0; yi < ny; yi++) for (let xi = 0; xi < nx; xi++) {
+        const cx = ox + (xi + 0.5) * j0.ww, cy = oy - (yi + 0.5) * j0.wh;
+        if (!gridHasContent(cx, cy, j0.ww, j0.wh)) continue;
+        arr.push({ kind: 'model', cx, cy, r: 0, name: `第 ${base + arr.length + 1} 張` });
+      }
+      addPages(arr);
+    }
+    else if (a === 'along' || a === 'place') { d.close(); runCommand(a === 'along' ? 'PUBALONG' : 'PUBPLACE'); }
+  });
+  q('[data-cancel]').onclick = d.close;
+  d.el.querySelector('.dlg-foot').addEventListener('click', async (e) => {
+    const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+    if (a === 'clear') { pubPages.length = 0; savePages(); draw(); return; }
+    if (a === 'png') { read(); d.close(); await publishRun(st, 'png'); }
+  });
+  q('[data-go]').onclick = async () => { read(); d.close(); await publishRun(st, 'print'); };
+}
+function gridHasContent(cx, cy, w, h) {
+  const D = S.D, x0 = cx - w / 2, x1 = cx + w / 2, y0 = cy - h / 2, y1 = cy + h / 2;
+  for (const t of D.tiles) {
+    const b = t.bb; if (b[2] < x0 || b[0] > x1 || b[3] < y0 || b[1] > y1) continue;
+    for (const i of t.prims) { const k = 4 * i; if (D.pb[k + 2] >= x0 && D.pb[k] <= x1 && D.pb[k + 3] >= y0 && D.pb[k + 1] <= y1 && !layerHidden(D.pl[i])) return true; }
+  }
+  return false;
+}
+def('PUBALONG', [], async () => {
+  const st = pubSettings();
+  try {
+    if (pubPages._file !== pubKey()) { pubPages = A.store.get(pubKey(), []); pubPages._file = pubKey(); }
+    const r = await ask('select', '沿線分張 — 點選道路中心線或管線（聚合線、線、弧）:', { single: true, immediate: true, enterNull: true });
+    if (!r || !r.length) return;
+    const at = S.lastClick || [0, 0];
+    const pi = pickPrimOfEnt(r[0], at[0], at[1]);
+    S.sel.clear(); updateSelectionUI();
+    if (pi < 0) { msg('請點選線條。', 'err'); return; }
+    // 同一物件的多段（例如含弧的聚合線）串起來
+    const path = (S.D.sta && S.D.sta.e === r[0]) ? S.D.sta.path : entPath(r[0], pi);
+    const total = path.cum[path.cum.length - 1];
+    const j0 = pageJob(st, { kind: 'model', cx: 0, cy: 0, r: 0 }); if (!j0) { msg('比例錯誤。', 'err'); return; }
+    const ov = st.overlap * j0.upm;
+    const step = Math.max(j0.ww * 0.2, j0.ww - ov);
+    const n = Math.max(1, Math.ceil((total - ov) / step));
+    if (n > 80) { msg(`沿線要 ${n} 張，太多了，請改用較小的比例。`, 'err'); return; }
+    const at2 = (s) => { const sp = subPath(path, 0, Math.max(0, Math.min(total, s))); return sp[sp.length - 1]; };
+    const pages = [];
+    const L = S.D.sta && S.D.sta.e === r[0] ? S.D.sta : null;
+    const start = (total - (n - 1) * step - j0.ww) / 2; // 置中
+    for (let i = 0; i < n; i++) {
+      const s1 = start + i * step, s2 = s1 + j0.ww, sm = (s1 + s2) / 2;
+      const a = at2(s1), b = at2(s2), m = at2(sm);
+      // 圖框中心：取該段線的外框中心（以弦方向）
+      let ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      if (Math.cos(ang) < 0) ang += Math.PI; // 不要上下顛倒
+      ang = Math.atan2(Math.sin(ang), Math.cos(ang));
+      const seg = subPath(path, Math.max(0, s1), Math.min(total, s2));
+      const c = Math.cos(ang), sn = Math.sin(ang);
+      let w0 = Infinity, w1 = -Infinity; for (const p of seg) { const w = -sn * (p[0] - m[0]) + c * (p[1] - m[1]); w0 = Math.min(w0, w); w1 = Math.max(w1, w); }
+      const wc = (w0 + w1) / 2;
+      const cx = m[0] - sn * wc, cy = m[1] + c * wc;
+      let name = `第 ${pubPages.length + i + 1} 張`;
+      if (L) { const k = LENK(); const f = (x) => fmtSta(L.s0 + (L.rev ? L.total - x : x) * k); const A1 = f(Math.max(0, s1)), B1 = f(Math.min(total, s2)); name = L.rev ? `${B1}～${A1}` : `${A1}～${B1}`; }
+      pages.push({ kind: 'model', cx, cy, r: ang, name });
+    }
+    for (const p of pages) pubPages.push(p);
+    A.store.set(pubKey(), pubPages.map(p => ({ ...p })));
+    msg(`沿線長 ${lenShort(total)}，比例 1:${st.scale === 'custom' ? st.custom : st.scale}，分成 ${n} 張（重疊 ${st.overlap} mm）。`, 'res');
+  } finally { setTimeout(publishDialog, 0); }
+});
+function entPath(e, pi) {
+  // 把同一物件的所有線段（依頭尾相接）串成一條路徑；接不上就只用點到的那一段
+  const D = S.D, list = [];
+  for (let i = 0; i < D.pk.length; i++) if (D.pe[i] === e && D.pk[i] !== 1 && D.pk[i] !== 3) list.push(i);
+  let path = pathOfPrim(pi);
+  if (list.length > 1) {
+    let pts = path.pts.slice(); const used = new Set([pi]); let grown = true;
+    const close = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-6 * (1 + Math.abs(p[0]) + Math.abs(p[1]));
+    while (grown) {
+      grown = false;
+      for (const i of list) {
+        if (used.has(i)) continue; const pp = pathOfPrim(i).pts;
+        if (close(pts[pts.length - 1], pp[0])) { pts = pts.concat(pp.slice(1)); used.add(i); grown = true; }
+        else if (close(pts[pts.length - 1], pp[pp.length - 1])) { pts = pts.concat(pp.slice(0, -1).reverse()); used.add(i); grown = true; }
+        else if (close(pts[0], pp[pp.length - 1])) { pts = pp.slice(0, -1).concat(pts); used.add(i); grown = true; }
+        else if (close(pts[0], pp[0])) { pts = pp.slice(1).reverse().concat(pts); used.add(i); grown = true; }
+      }
+    }
+    const cum = [0]; for (let j = 1; j < pts.length; j++) cum.push(cum[j - 1] + Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]));
+    path = { pts, cum };
+  }
+  return path;
+}
+def('PUBPLACE', [], async () => {
+  const st = pubSettings();
+  try {
+    if (pubPages._file !== pubKey()) { pubPages = A.store.get(pubKey(), []); pubPages._file = pubKey(); }
+    let n = 0;
+    for (; ;) {
+      S.rubber = (c, p) => { const j = pageJob(st, { kind: 'model', cx: p[0], cy: p[1], r: S.view.r || 0 }); if (!j) return; const cs = j.corners.map(x => toScreen(x[0], x[1])); c.strokeStyle = '#ff9f1a'; c.lineWidth = 2; c.setLineDash([8, 5]); c.beginPath(); cs.forEach((x, i) => i ? c.lineTo(x[0], x[1]) : c.moveTo(x[0], x[1])); c.closePath(); c.stroke(); };
+      S.ovHook = (c) => { for (const p of pubPages) { if (p.kind !== 'model') continue; const j = pageJob(st, p); if (!j) continue; const cs = j.corners.map(x => toScreen(x[0], x[1])); c.strokeStyle = '#ff9f1a'; c.lineWidth = 1.5; c.setLineDash([]); c.beginPath(); cs.forEach((x, i) => i ? c.lineTo(x[0], x[1]) : c.moveTo(x[0], x[1])); c.closePath(); c.stroke(); } };
+      const p = await getPoint(`點選第 ${pubPages.length + 1} 張圖框中心（可平移、縮放；旋轉畫面可轉圖框）<完成>:`, { noSnap: true });
+      if (!p) break;
+      pubPages.push({ kind: 'model', cx: p[0], cy: p[1], r: S.view.r || 0, name: `第 ${pubPages.length + 1} 張` }); n++;
+      A.store.set(pubKey(), pubPages.map(x => ({ ...x })));
+    }
+    if (n) msg(`已放置 ${n} 張圖框。`);
+  } finally { S.ovHook = null; setTimeout(publishDialog, 0); }
+});
+async function publishRun(st, mode) {
+  if (!pubPages.length) { msg('沒有圖紙可以輸出。', 'err'); return; }
+  const jobs = pubPages.map(p => pageJob(st, p));
+  if (jobs.some(j => !j)) { msg('比例設定錯誤。', 'err'); return; }
+  const base = S.file.name.replace(/\.(dwg|dxf)$/i, '');
+  const blobs = [];
+  for (let i = 0; i < jobs.length; i++) {
+    loading(true, `出圖中… ${i + 1} / ${jobs.length}`);
+    await new Promise(r => setTimeout(r, 0));
+    const j = jobs[i]; if (st.title) j.title = `${pubPages[i].name || '第 ' + (i + 1) + ' 張'}　（${i + 1}/${jobs.length}）`;
+    const c = renderPrint(j, st);
+    const b = await new Promise(r => c.toBlob(r, 'image/png'));
+    c.width = c.height = 0;
+    if (!b) { loading(false); msg(`第 ${i + 1} 張產生失敗（影像太大），請降低品質。`, 'err'); return; }
+    blobs.push(b);
+  }
+  loading(false);
+  if (mode === 'png') {
+    const names = blobs.map((b, i) => `${base}_${String(i + 1).padStart(2, '0')}_${(pubPages[i].name || '').replace(/[\\/:*?"<>|～~\s]+/g, '_').replace(/^_+|_+$/g, '')}.png`.replace(/_\.png$/, '.png'));
+    if (S.ios && navigator.canShare) {
+      const files = blobs.map((b, i) => new File([b], names[i], { type: 'image/png' }));
+      if (navigator.canShare({ files })) {
+        const d = dialog('圖檔已準備好', `<p style="margin:0">${files.length} 張 PNG。按「儲存 / 分享」後選「儲存影像」或「儲存到檔案」。</p>`, `<button class="btn" data-zip>下載 ZIP</button><button class="btn" data-ok>儲存 / 分享</button>`, { width: 360 });
+        d.el.querySelector('[data-ok]').onclick = async () => { try { await navigator.share({ files }); d.close(); } catch (e) { if (e?.name !== 'AbortError') msg('分享失敗：' + e.message, 'err'); } };
+        d.el.querySelector('[data-zip]').onclick = async () => { anchorDownload(await makeZip(blobs, names), base + '_批次出圖.zip'); d.close(); };
+        return;
+      }
+    }
+    anchorDownload(await makeZip(blobs, names), base + '_批次出圖.zip');
+    msg(`已匯出 ${blobs.length} 張 PNG（ZIP）。`, 'res');
+    return;
+  }
+  // 多頁列印 → 另存 PDF
+  const area = A.$('#printArea');
+  for (const u of area._urls || []) URL.revokeObjectURL(u);
+  const urls = blobs.map(b => URL.createObjectURL(b)); area._urls = urls;
+  const j0 = jobs[0], o = st.ori;
+  area.innerHTML = `<style>@page{size:${st.paper} ${o};margin:${PRINT_MARGIN}mm}#printArea img{display:block;width:${j0.pw}mm!important;height:${j0.ph}mm!important;max-width:none!important;max-height:none!important;break-after:page;page-break-after:always}#printArea img:last-child{break-after:auto;page-break-after:auto}</style>` + urls.map((u, i) => `<img src="${u}" alt="第 ${i + 1} 張">`).join('');
+  await Promise.all([...area.querySelectorAll('img')].map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
+  setTimeout(() => {
+    try { window.print(); } catch { msg('此環境無法列印，請改用「匯出 PNG（ZIP）」。', 'err'); }
+  }, 60);
+  msg(`批次出圖：${blobs.length} 張，${st.paper} ${o === 'landscape' ? '橫向' : '直向'}。在列印視窗選「另存為 PDF」即得多頁 PDF；印表機請選「實際大小」。`, 'res');
+}
+// 簡易 ZIP（不壓縮；PNG 本身已壓縮）
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
+async function makeZip(blobs, names) {
+  const enc = new TextEncoder(), parts = [], central = [];
+  let off = 0;
+  const now = new Date(), dt = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)), dd = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate());
+  for (let i = 0; i < blobs.length; i++) {
+    const data = new Uint8Array(await blobs[i].arrayBuffer()), nm = enc.encode(names[i]), crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true); h.setUint16(10, dt, true); h.setUint16(12, dd, true);
+    h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nm.length, true); h.setUint16(28, 0, true);
+    parts.push(h, nm, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true); c.setUint16(12, dt, true); c.setUint16(14, dd, true);
+    c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nm.length, true); c.setUint32(42, off, true);
+    central.push(c, nm);
+    off += 30 + nm.length + data.length;
+  }
+  const csize = central.reduce((a, x) => a + (x.byteLength ?? x.length), 0);
+  const e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, blobs.length, true); e.setUint16(10, blobs.length, true); e.setUint32(12, csize, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...central, e], { type: 'application/zip' });
+}
+
 function printJob(st) {
   const inLay = S.layout != null, D = S.D;
   let [pw, ph] = PAPERS[st.paper]; if (st.ori === 'portrait') [pw, ph] = [ph, pw];
@@ -2737,11 +3042,12 @@ function renderPrint(job, st) {
   const T = st.color === 'mono' ? THEMES.print : THEMES.light;
   const v = { cx: job.cx, cy: job.cy, s: job.pxmm / job.upm, r: job.r };
   const lineScale = Math.max(1, job.pxmm / 4);
-  renderTo(cx, v, job.W, job.H, 1, { theme: T, sel: false, grid: false, lwt: st.lwt, lineScale });
+  const lay = job.li !== undefined ? job.li : S.layout;
+  renderTo(cx, v, job.W, job.H, 1, { theme: T, sel: false, grid: false, lwt: st.lwt, lineScale, layout: lay });
   cx.setTransform(1, 0, 0, 1, 0, 0);
-  if (st.mk && S.layout == null) drawMarkups(cx, v, job.W, job.H, T, lineScale);
+  if (st.mk && lay == null) drawMarkups(cx, v, job.W, job.H, T, lineScale);
   // 比例尺與說明
-  if (S.layout == null) {
+  if (lay == null) {
     const mm = job.pxmm, k = LENK();
     const target = 40 * job.upm * k; // 約 40 mm 長的比例尺（公尺）
     const nice = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].reduce((a, b) => Math.abs(b - target) < Math.abs(a - target) ? b : a);
@@ -2756,6 +3062,14 @@ function renderPrint(job, st) {
     cx.textAlign = 'right'; cx.fillText(`${nice} m`, x0 + len + 1.5 * mm, y0 - 2 * mm);
     cx.textAlign = 'center'; cx.fillText(job.label, x0 + len / 2, y0 - 2 * mm);
     cx.textAlign = 'left'; cx.textBaseline = 'alphabetic';
+  }
+  if (job.title) {
+    const mm = job.pxmm;
+    cx.font = `bold ${3.2 * mm}px "Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif`;
+    const w = cx.measureText(job.title).width;
+    cx.fillStyle = '#fff'; cx.fillRect(3 * mm, job.H - 10 * mm, w + 6 * mm, 7 * mm);
+    cx.strokeStyle = '#000'; cx.lineWidth = Math.max(1, mm * 0.25); cx.strokeRect(3 * mm, job.H - 10 * mm, w + 6 * mm, 7 * mm);
+    cx.fillStyle = '#000'; cx.textBaseline = 'middle'; cx.fillText(job.title, 6 * mm, job.H - 6.5 * mm); cx.textBaseline = 'alphabetic';
   }
   return c;
 }

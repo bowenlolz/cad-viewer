@@ -117,6 +117,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
   <a href="#calib">比例校正</a>
   <a href="#layers">圖層與特性</a>
   <a href="#output">標註、列印與匯出</a>
+  <a href="#publish">批次出圖（一次多張）</a>
   <a href="#control">操作方式</a>
   <a href="#commands">指令一覽</a>
   <a href="#faq">常見問題</a>
@@ -368,6 +369,23 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <div class="note">標註存在這台裝置上，跟著圖檔（檔名＋大小）記住。iPhone / iPad 匯出時會出現分享表單，選「儲存到檔案」或「儲存影像」。</div>
 </section>
 
+<section id="publish">
+<h2>批次出圖（一次多張）</h2>
+<p>輸出頁籤 →「批次出圖」（指令 <code>PUBLISH</code>）。先設定紙張、方向、比例，再加入圖紙，最後一次輸出：</p>
+<ul>
+<li><b>沿線自動分張</b>：點一條道路中心線或管線，依比例自動切成多張，每張轉正對齊線，相鄰兩張重疊（預設紙面 10 mm）。若這條線已設成樁號中心線（<code>STA</code>），每張會自動命名為樁號範圍，例如「0K+000～0K+078」。</li>
+<li><b>整張圖格狀分張</b>：依比例把整張圖切成格狀，沒有圖形的格子自動略過。</li>
+<li><b>在圖上放圖框</b>：一張一張點圖框中心；先旋轉畫面（<code>ROTV</code>）就能放斜的圖框。</li>
+<li><b>目前畫面 / 具名視圖 / 所有配置</b>：直接加入；配置頁以 1:1 圖紙輸出。</li>
+</ul>
+<p>清單可改名、上下調整順序、刪除，點一列會跳到該張的位置；畫面上的橘色框與編號就是每一張的範圍。清單跟著圖檔記住，下次開同一張圖還在。</p>
+<ul>
+<li><b>列印 / PDF</b>：一次送出所有頁，在列印視窗選「另存為 PDF」就是<b>一份多頁 PDF</b>。印表機請選「實際大小 / 100%」。</li>
+<li><b>匯出 PNG（ZIP）</b>：每張一個 PNG，打包成 ZIP；iPhone / iPad 可直接存到「照片」或「檔案」。</li>
+</ul>
+<div class="note">每張左下角標示頁名與「第幾張 / 共幾張」，右下角有比例尺（可在批次出圖視窗取消勾選「圖面左下標示頁名」）。</div>
+</section>
+
 <section id="control">
 <h2>操作方式</h2>
 <h3>手機 / 平板</h3>
@@ -426,6 +444,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <tr><td><code>REC</code> / <code>C</code> / <code>LE</code></td><td>矩形 / 圓 / 引線</td><td>標註層繪圖</td></tr>
 <tr><td><code>M</code> / <code>CO</code> / <code>E</code></td><td>移動 / 複製 / 刪除</td><td>編輯標註</td></tr>
 <tr><td><code>SCALECAL</code></td><td>比例校正</td><td>兩點＋實際長度</td></tr>
+<tr><td><code>PUBLISH</code></td><td>批次出圖</td><td>一次多張：沿線分張、格狀、配置 → 多頁 PDF / PNG</td></tr>
 <tr><td><code>GOTO</code></td><td>定位</td><td>輸入 E,N 跳到位置</td></tr>
 <tr><td><code>AA</code> / <code>DI</code> / <code>ID</code></td><td>面積 / 距離 / 點座標</td><td></td></tr>
 <tr><td><code>TLEN</code> / <code>BCOUNT</code> / <code>FIND</code> / <code>LI</code></td><td>長度統計 / 圖塊數量 / 尋找 / 列示</td><td></td></tr>
