@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>CAD 看圖 - DWG / DXF 檢視器</title>
 <meta name="description" content="免安裝的 DWG / DXF 看圖工具，AutoCAD 經典介面，圖檔只在裝置上處理不上傳。">
-<meta name="theme-color" content="#1f252e">
+<meta name="theme-color" content="#161b22">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="CAD 看圖">
@@ -19,85 +19,337 @@
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
-    <symbol id="i-app" viewBox="0 0 16 16"><rect x="1" y="1" width="14" height="14" rx="2" fill="#c00"/><path d="M4 11.5 8 4l4 7.5" stroke="#fff" stroke-width="1.6" fill="none"/><path d="M5.4 9h5.2" stroke="#fff" stroke-width="1.3"/></symbol>
-    <symbol id="i-open" viewBox="0 0 16 16"><path d="M1.5 3.5h4l1 1.5h7v8.5h-12z" fill="#f4d35e" stroke="#8a6d0b"/><path d="M1.5 13.5 4 7h11l-2.5 6.5z" fill="#fbe58f" stroke="#8a6d0b"/></symbol>
-    <symbol id="i-print" viewBox="0 0 16 16"><rect x="4" y="1.5" width="8" height="5" fill="#fff" stroke="#555"/><rect x="1.5" y="6" width="13" height="6" rx="1" fill="#bbb" stroke="#555"/><rect x="4" y="10" width="8" height="4.5" fill="#fff" stroke="#555"/><circle cx="12.3" cy="8" r=".8" fill="#2a2"/></symbol>
-    <symbol id="i-png" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11" fill="#cfe8ff" stroke="#36c"/><path d="M2 13l4-5 3 3 2-2 3.5 4z" fill="#3a8a3a"/><circle cx="11" cy="5.5" r="1.4" fill="#f5b400"/></symbol>
-    <symbol id="i-dxf" viewBox="0 0 16 16"><path d="M2 1.5h9l3 3v10H2z" fill="#fff" stroke="#36c"/><text x="8" y="12" font-size="5.2" font-family="Arial" font-weight="700" text-anchor="middle" fill="#36c">DXF</text></symbol>
-    <symbol id="i-pan" viewBox="0 0 16 16"><path d="M5 14c-1.5-1.6-3-3.6-3.2-4.6-.2-.9.8-1.2 1.4-.6L5 10.5V3.2c0-.9 1.4-.9 1.4 0V8V2.2c0-.9 1.5-.9 1.5 0V8V2.8c0-.9 1.5-.9 1.5 0V8.2V4c0-.9 1.4-.9 1.4 0v5.5c0 2-.6 3.3-1.4 4.5z" fill="#fde7c8" stroke="#6b4a2b" stroke-width=".9" stroke-linejoin="round"/></symbol>
-    <symbol id="i-zoomrt" viewBox="0 0 16 16"><circle cx="6.5" cy="6.5" r="4.7" fill="#e8f4ff" stroke="#333" stroke-width="1.3"/><path d="M10 10l4.5 4.5" stroke="#333" stroke-width="2.2"/><path d="M4.3 6.5h4.4M6.5 4.3v4.4" stroke="#c00" stroke-width="1.3"/></symbol>
-    <symbol id="i-zoomw" viewBox="0 0 16 16"><circle cx="6.5" cy="6.5" r="4.7" fill="#e8f4ff" stroke="#333" stroke-width="1.3"/><path d="M10 10l4.5 4.5" stroke="#333" stroke-width="2.2"/><rect x="4" y="4.6" width="5" height="3.8" fill="none" stroke="#c00" stroke-dasharray="1.2 .8"/></symbol>
-    <symbol id="i-zoomp" viewBox="0 0 16 16"><circle cx="6.5" cy="6.5" r="4.7" fill="#e8f4ff" stroke="#333" stroke-width="1.3"/><path d="M10 10l4.5 4.5" stroke="#333" stroke-width="2.2"/><path d="M8.8 7.6A2.5 2.5 0 1 0 6.3 9" fill="none" stroke="#06a" stroke-width="1.2"/><path d="M4 7.6 6.3 9.2 4.6 10.6" fill="none" stroke="#06a" stroke-width="1.1"/></symbol>
-    <symbol id="i-zoome" viewBox="0 0 16 16"><circle cx="6.5" cy="6.5" r="4.7" fill="#e8f4ff" stroke="#333" stroke-width="1.3"/><path d="M10 10l4.5 4.5" stroke="#333" stroke-width="2.2"/><path d="M3.8 5.5V3.8h1.7M9.2 5.5V3.8H7.5M3.8 7.5v1.7h1.7M9.2 7.5v1.7H7.5" fill="none" stroke="#c00" stroke-width="1.1"/></symbol>
-    <symbol id="i-qm" viewBox="0 0 16 16"><path d="M8 1.5v13M1.5 8h13" stroke="#e0457b" stroke-width="1.3"/><path d="M8 1.5l-1.5 2h3zM8 14.5l-1.5-2h3zM1.5 8l2-1.5v3zM14.5 8l-2-1.5v3z" fill="#e0457b"/><circle cx="8" cy="8" r="1.6" fill="#fff" stroke="#333"/></symbol>
-    <symbol id="i-ang" viewBox="0 0 16 16"><path d="M2 14 14 14M2 14 11 3" stroke="#333" stroke-width="1.3"/><path d="M8 14A6 6 0 0 0 6.2 9.6" fill="none" stroke="#c00" stroke-width="1.4"/><text x="11.5" y="11.5" font-size="5.5" font-family="Arial" font-weight="700" text-anchor="middle" fill="#c00">°</text></symbol>
-    <symbol id="i-rad" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="#333" stroke-width="1.2"/><path d="M8 8l4.2-4.2" stroke="#c00" stroke-width="1.4"/><circle cx="8" cy="8" r="1" fill="#c00"/></symbol>
-    <symbol id="i-dimlin" viewBox="0 0 16 16"><path d="M2 3v10M14 3v10" stroke="#555"/><path d="M2 6h12" stroke="#06a" stroke-width="1.2"/><path d="M2 6l2.4-1.3v2.6zM14 6l-2.4-1.3v2.6z" fill="#06a"/><text x="8" y="4.6" font-size="4.5" font-family="Arial" text-anchor="middle" fill="#06a">12</text><rect x="2" y="9" width="12" height="4.5" fill="#cfe1f3" stroke="#555"/></symbol>
-    <symbol id="i-dimali" viewBox="0 0 16 16"><path d="M2 13l10-10" stroke="#555" stroke-width="1.3"/><path d="M4.5 15.5l10-10" stroke="#06a" stroke-width="1.2"/><path d="M2 13l2.5 2.5M12 3l2.5 2.5" stroke="#555" stroke-width=".8"/></symbol>
-    <symbol id="i-dimang" viewBox="0 0 16 16"><path d="M2 14h12M2 14 9 2" stroke="#555" stroke-width="1.2"/><path d="M11 14A9 9 0 0 0 6.5 6.3" fill="none" stroke="#06a" stroke-width="1.3"/></symbol>
-    <symbol id="i-qsel" viewBox="0 0 16 16"><path d="M2 2h9l-3.5 4.5V12L5.5 13.5V6.5z" fill="#cfe1f3" stroke="#06a"/><path d="M10 9l5 2-2 .7 1.6 2.3-1 .7-1.6-2.3-1.4 1.3z" fill="#fff" stroke="#333" stroke-width=".8"/></symbol>
-    <symbol id="i-ssim" viewBox="0 0 16 16"><rect x="1.5" y="2" width="6" height="5" fill="#bde3bd" stroke="#2c6b2c"/><rect x="8.5" y="9" width="6" height="5" fill="#bde3bd" stroke="#2c6b2c"/><path d="M9 4.5h4.5M3 11.5h3" stroke="#2c6b2c" stroke-dasharray="1.4 1"/></symbol>
-    <symbol id="i-dx" viewBox="0 0 16 16"><rect x="1.5" y="2" width="13" height="12" fill="#fff" stroke="#2c6b2c"/><path d="M1.5 5.5h13M6 2v12M10 2v12M1.5 8.5h13M1.5 11.5h13" stroke="#2c6b2c" stroke-width=".7"/><rect x="1.5" y="2" width="13" height="3.5" fill="#2c6b2c" opacity=".35"/></symbol>
-    <symbol id="i-rotv" viewBox="0 0 16 16"><path d="M3 12l10-6" stroke="#333" stroke-width="1.4"/><path d="M12.5 11.5A5.5 5.5 0 1 1 13 6" fill="none" stroke="#06a" stroke-width="1.2"/><path d="M13 3.4v3h-3" fill="none" stroke="#06a" stroke-width="1.2"/></symbol>
-    <symbol id="i-plan" viewBox="0 0 16 16"><path d="M3 13V3M3 13h10" stroke="#333" stroke-width="1.4"/><path d="M3 3l-1.5 2.5h3zM13 13l-2.5-1.5v3z" fill="#333"/><text x="9" y="8" font-size="5" font-family="Arial" font-weight="700" text-anchor="middle" fill="#06a">W</text></symbol>
-    <symbol id="i-views" viewBox="0 0 16 16"><rect x="1.5" y="3" width="13" height="10" rx="1" fill="#cfe1f3" stroke="#06a"/><path d="M4 10l3-3 2 2 2.5-3L13 8" fill="none" stroke="#06a"/><path d="M11 1.5l1.5 3h-3z" fill="#e8a33d"/></symbol>
-    <symbol id="i-laywalk" viewBox="0 0 16 16"><path d="M8 2 14.5 5 8 8 1.5 5z" fill="#f6e27a" stroke="#7a6400"/><path d="M1.5 8 8 11 14.5 8" fill="none" stroke="#888"/><path d="M1.5 11 8 14l6.5-3" fill="none" stroke="#888"/></symbol>
-    <symbol id="i-cal" viewBox="0 0 16 16"><path d="M1 11 11 1l4 4L5 15z" fill="#f6e27a" stroke="#7a6400"/><path d="M4 10l1 1M6 8l1.5 1.5M8 6l1 1" stroke="#7a6400"/><circle cx="12" cy="12" r="3" fill="#fff" stroke="#c00"/><path d="M10.6 12h2.8M12 10.6v2.8" stroke="#c00"/></symbol>
-    <symbol id="i-rect" viewBox="0 0 16 16"><rect x="2" y="4" width="12" height="8" fill="none" stroke="#c00" stroke-width="1.4"/></symbol>
-    <symbol id="i-circle" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="#c00" stroke-width="1.4"/></symbol>
-    <symbol id="i-leader" viewBox="0 0 16 16"><path d="M2 14 8 6h6" fill="none" stroke="#c00" stroke-width="1.3"/><path d="M2 14l1-3.2 1.7 1.4z" fill="#c00"/><path d="M9 3.5h5" stroke="#333"/></symbol>
-    <symbol id="i-line" viewBox="0 0 16 16"><path d="M2 13 14 3" stroke="#c00" stroke-width="1.4"/><circle cx="2" cy="13" r="1.3" fill="#fff" stroke="#333"/><circle cx="14" cy="3" r="1.3" fill="#fff" stroke="#333"/></symbol>
-    <symbol id="i-move" viewBox="0 0 16 16"><path d="M8 1v14M1 8h14" stroke="#333"/><path d="M8 1 6 3.5h4zM8 15l-2-2.5h4zM1 8l2.5-2v4zM15 8l-2.5-2v4z" fill="#333"/></symbol>
-    <symbol id="i-copy" viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="8" height="8" fill="#fff" stroke="#555"/><rect x="6.5" y="6.5" width="8" height="8" fill="#cfe1f3" stroke="#06a"/></symbol>
-    <symbol id="i-del" viewBox="0 0 16 16"><path d="M3 4h10l-1 10H4z" fill="#fff" stroke="#555"/><path d="M2 4h12M6 2h4" stroke="#555"/><path d="M6 6.5l4 5M10 6.5l-4 5" stroke="#c00"/></symbol>
-    <symbol id="i-dist" viewBox="0 0 16 16"><path d="M1 11.5 11.5 1l3.5 3.5L4.5 15z" fill="#f6e27a" stroke="#7a6400"/><path d="M4 9.5l1 1M5.8 7.7l1.6 1.6M7.6 5.9l1 1M9.4 4.1l1.6 1.6" stroke="#7a6400"/></symbol>
-    <symbol id="i-area" viewBox="0 0 16 16"><path d="M2 13 3.5 4 9 2l5 5-3 7z" fill="#bde3bd" stroke="#2c6b2c"/><path d="M4 11l3-3M6 12l4.5-4.5M3.6 8.4 6 6" stroke="#2c6b2c" stroke-width=".8"/></symbol>
-    <symbol id="i-id" viewBox="0 0 16 16"><path d="M8 1v14M1 8h14" stroke="#333"/><circle cx="8" cy="8" r="2.4" fill="none" stroke="#c00" stroke-width="1.4"/><text x="12.6" y="5" font-size="5" font-family="Arial" font-weight="700" text-anchor="middle" fill="#06a">XY</text></symbol>
-    <symbol id="i-list" viewBox="0 0 16 16"><rect x="2" y="1.5" width="12" height="13" fill="#fff" stroke="#555"/><path d="M4 4.5h8M4 7h8M4 9.5h8M4 12h5" stroke="#36c"/></symbol>
-    <symbol id="i-layers" viewBox="0 0 16 16"><path d="M8 2 15 5.5 8 9 1 5.5z" fill="#ffd966" stroke="#7a5c00"/><path d="M2.6 7.8 1 8.6l7 3.5 7-3.5-1.6-.8" fill="#9fd3ff" stroke="#1f5f99"/><path d="M2.6 10.8 1 11.6l7 3.5 7-3.5-1.6-.8" fill="#a8e6a3" stroke="#2c6b2c"/></symbol>
-    <symbol id="i-props" viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" fill="#fff" stroke="#555"/><rect x="1.5" y="1.5" width="13" height="3" fill="#36c"/><path d="M1.5 7.5h13M1.5 10.5h13M6 4.5v10" stroke="#999"/></symbol>
-    <symbol id="i-find" viewBox="0 0 16 16"><rect x="1.5" y="2" width="9" height="11" fill="#fff" stroke="#555"/><text x="6" y="10.2" font-size="7" font-family="Arial" font-weight="700" text-anchor="middle" fill="#333">A</text><circle cx="10.5" cy="9.5" r="2.8" fill="#e8f4ff" stroke="#333" stroke-width="1.1"/><path d="M12.6 11.6 15 14" stroke="#333" stroke-width="1.8"/></symbol>
-    <symbol id="i-redline" viewBox="0 0 16 16"><path d="M1.5 14 4 8l4 3 4.5-7" fill="none" stroke="#e00" stroke-width="1.8" stroke-linejoin="round"/><circle cx="1.5" cy="14" r="1.2" fill="#e00"/><circle cx="12.5" cy="4" r="1.2" fill="#e00"/></symbol>
-    <symbol id="i-cloud" viewBox="0 0 16 16"><path d="M3 11.5a1.6 1.6 0 0 1-.2-3.2 1.7 1.7 0 0 1 2-2.4 1.9 1.9 0 0 1 3.3-.6 1.8 1.8 0 0 1 3 .9 1.6 1.6 0 0 1 1.6 2.2 1.6 1.6 0 0 1-.7 3.1 1.6 1.6 0 0 1-2.8.6 1.6 1.6 0 0 1-2.8 0 1.6 1.6 0 0 1-3.4-.6z" fill="#fff0f0" stroke="#e00" stroke-width="1.1"/></symbol>
-    <symbol id="i-mktext" viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" fill="#fff" stroke="#e00" stroke-dasharray="2 1"/><text x="8" y="12" font-size="10" font-family="Arial" font-weight="700" text-anchor="middle" fill="#e00">A</text></symbol>
-    <symbol id="i-undo" viewBox="0 0 16 16"><path d="M5 4.5h5.5a3.5 3.5 0 0 1 0 7H6" fill="none" stroke="#06a" stroke-width="1.8"/><path d="M6.2 1.4 2.6 4.6 6.2 7.8z" fill="#06a"/></symbol>
-    <symbol id="i-erase" viewBox="0 0 16 16"><path d="M9.5 2 15 7.5 8.5 14H5L1 10z" fill="#f7c2d4" stroke="#8a2b4a"/><path d="M5 6.5 10.5 12" stroke="#8a2b4a"/><path d="M8.5 14H15" stroke="#555"/></symbol>
-    <symbol id="i-block" viewBox="0 0 16 16"><path d="M8 1.5 14.5 5v6.5L8 15l-6.5-3.5V5z" fill="#cfe2ff" stroke="#1f4f99"/><path d="M1.5 5 8 8.5 14.5 5M8 8.5V15" fill="none" stroke="#1f4f99"/><text x="11.8" y="15.4" font-size="6" font-family="Arial" font-weight="700" text-anchor="middle" fill="#c00">#</text></symbol>
-    <symbol id="i-tlen" viewBox="0 0 16 16"><text x="5.2" y="12" font-size="11" font-family="Arial" font-weight="700" text-anchor="middle" fill="#06a">Σ</text><path d="M9 13 15 4" stroke="#c00" stroke-width="1.6"/><circle cx="9" cy="13" r="1" fill="#c00"/><circle cx="15" cy="4" r="1" fill="#c00"/></symbol>
-    <symbol id="i-help" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" fill="#2b6cc4" stroke="#123f80"/><text x="8" y="11.6" font-size="10" font-family="Arial" font-weight="700" text-anchor="middle" fill="#fff">?</text></symbol>
-    <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.6" fill="#2b6cc4"/><rect x="7.1" y="7" width="1.8" height="5" fill="#fff"/><circle cx="8" cy="4.8" r="1.1" fill="#fff"/></symbol>
-    <symbol id="i-bulb-on" viewBox="0 0 16 16"><path d="M8 1.5a4.5 4.5 0 0 0-2.5 8.2V12h5V9.7A4.5 4.5 0 0 0 8 1.5z" fill="#ffe14d" stroke="#8a6d0b"/><rect x="5.6" y="12" width="4.8" height="2.6" fill="#aaa" stroke="#555"/></symbol>
-    <symbol id="i-bulb-off" viewBox="0 0 16 16"><path d="M8 1.5a4.5 4.5 0 0 0-2.5 8.2V12h5V9.7A4.5 4.5 0 0 0 8 1.5z" fill="#3c5a8a" stroke="#1b2b44"/><rect x="5.6" y="12" width="4.8" height="2.6" fill="#aaa" stroke="#555"/></symbol>
-    <symbol id="i-sun" viewBox="0 0 16 16"><circle cx="8" cy="8" r="3.2" fill="#ffc20e" stroke="#9a6a00"/><path d="M8 .8v2.4M8 12.8v2.4M.8 8h2.4M12.8 8h2.4M2.9 2.9l1.7 1.7M11.4 11.4l1.7 1.7M2.9 13.1l1.7-1.7M11.4 4.6l1.7-1.7" stroke="#e0a000" stroke-width="1.2"/></symbol>
-    <symbol id="i-snow" viewBox="0 0 16 16"><path d="M8 1v14M1.9 4.5l12.2 7M1.9 11.5l12.2-7" stroke="#3a7bd5" stroke-width="1.4"/><path d="M6.3 2.2 8 3.6l1.7-1.4M6.3 13.8 8 12.4l1.7 1.4" fill="none" stroke="#3a7bd5"/></symbol>
-    <symbol id="i-lock-open" viewBox="0 0 16 16"><path d="M10.5 7V4.5a2.5 2.5 0 0 1 5 0" fill="none" stroke="#777" stroke-width="1.4"/><rect x="2" y="7" width="9" height="7.5" rx="1" fill="#f2c94c" stroke="#8a6d0b"/></symbol>
-    <symbol id="i-lock" viewBox="0 0 16 16"><path d="M5 7V4.6a3 3 0 0 1 6 0V7" fill="none" stroke="#777" stroke-width="1.4"/><rect x="3" y="7" width="10" height="7.5" rx="1" fill="#f2c94c" stroke="#8a6d0b"/></symbol>
-    <symbol id="i-close" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.8"/></symbol>
-    <symbol id="i-opts" viewBox="0 0 16 16"><path d="M8 5.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6zM6.9 1h2.2l.4 1.8 1.4.6 1.6-1 1.6 1.6-1 1.6.6 1.4 1.8.4v2.2l-1.8.4-.6 1.4 1 1.6-1.6 1.6-1.6-1-1.4.6-.4 1.8H6.9l-.4-1.8-1.4-.6-1.6 1-1.6-1.6 1-1.6-.6-1.4L.5 9.1V6.9l1.8-.4.6-1.4-1-1.6 1.6-1.6 1.6 1 1.4-.6z" fill="#9aa" stroke="#455" stroke-width=".7"/></symbol>
-    <symbol id="i-logo" viewBox="0 0 32 32"><path d="M3 29 14.5 3h3L29 29h-5.2l-2.7-6.4H10.9L8.2 29z" fill="#e8343a"/><path d="M12.7 18.4h6.6L16 10.6z" fill="#1f252e"/></symbol>
-    <symbol id="i-redo" viewBox="0 0 16 16"><path d="M11 4.5H5.5a3.5 3.5 0 0 0 0 7H10" fill="none" stroke="#06a" stroke-width="1.8"/><path d="M9.8 1.4l3.6 3.2-3.6 3.2z" fill="#06a"/></symbol>
-    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="6.5" cy="6.5" r="4.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 10l4.5 4.5" stroke="currentColor" stroke-width="1.8"/></symbol>
-    <symbol id="i-home" viewBox="0 0 16 16"><path d="M2 8 8 2.5 14 8M4 7v6.5h3V10h2v3.5h3V7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
-    <symbol id="i-grid" viewBox="0 0 16 16"><path d="M1.5 5h13M1.5 11h13M5 1.5v13M11 1.5v13" stroke="currentColor" stroke-width="1.2"/><rect x="1.5" y="1.5" width="13" height="13" fill="none" stroke="currentColor"/></symbol>
-    <symbol id="i-ortho" viewBox="0 0 16 16"><path d="M3 2v11h11" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 13 12 4" stroke="currentColor" stroke-width=".9" stroke-dasharray="1.5 1.2"/></symbol>
-    <symbol id="i-osnap" viewBox="0 0 16 16"><rect x="4" y="4" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 0v4M8 12v4M0 8h4M12 8h4" stroke="currentColor" stroke-width="1.2"/></symbol>
-    <symbol id="i-lwt" viewBox="0 0 16 16"><path d="M2 3.5h12" stroke="currentColor" stroke-width="1"/><path d="M2 7.5h12" stroke="currentColor" stroke-width="2"/><path d="M2 12.5h12" stroke="currentColor" stroke-width="3.4"/></symbol>
-    <symbol id="i-dyn" viewBox="0 0 16 16"><path d="M3 3l4.2 10 1.5-4.3L13 7.2z" fill="currentColor"/><rect x="9" y="10.5" width="6.5" height="4.5" fill="none" stroke="currentColor"/></symbol>
-    <symbol id="i-model" viewBox="0 0 16 16"><rect x="1.5" y="3" width="13" height="10" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4 10.5 7 6l2.2 3 1.6-2 2 3.5" fill="none" stroke="currentColor"/></symbol>
-    <symbol id="i-chev" viewBox="0 0 16 16"><path d="M4 10l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
-    <symbol id="i-prompt" viewBox="0 0 16 16"><path d="M2 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 12.5h6" stroke="currentColor" stroke-width="1.6"/></symbol>
-    <symbol id="i-theme" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="#212830" stroke="#9fb3c8"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="#fff"/></symbol>
-    <symbol id="i-new" viewBox="0 0 16 16"><path d="M3 1.5h7l3 3v10H3z" fill="#fff" stroke="#556"/><path d="M10 1.5v3h3" fill="none" stroke="#556"/></symbol>
-    <symbol id="i-mea" viewBox="0 0 16 16"><path d="M1.5 13 6 6l4 4 4.5-7" fill="none" stroke="#e8343a" stroke-width="1.7" stroke-linejoin="round"/><g fill="#fff" stroke="#e8343a" stroke-width="1.1"><circle cx="1.8" cy="13" r="1.4"/><circle cx="6" cy="6" r="1.4"/><circle cx="10" cy="10" r="1.4"/><circle cx="14.3" cy="3.2" r="1.4"/></g></symbol>
-    <symbol id="i-olen" viewBox="0 0 16 16"><path d="M2 12.5C5 12.5 5 4 9 4s4 6 5.5 6" fill="none" stroke="#2fb2ef" stroke-width="2.2" stroke-linecap="round"/><path d="M1.5 15h13" stroke="#e8343a" stroke-width="1.3"/><path d="M1.5 13.6v2.8M14.5 13.6v2.8" stroke="#e8343a" stroke-width="1.3"/></symbol>
-    <symbol id="i-plen" viewBox="0 0 16 16"><path d="M1.5 13.5C4 13.5 4.5 3 8.5 3s3.5 9 6 9" fill="none" stroke="#8a95a3" stroke-width="1.6"/><path d="M4.4 8.6C5.4 5 6.5 3 8.5 3s3 3.3 3.8 6" fill="none" stroke="#e8343a" stroke-width="2.4" stroke-linecap="round"/><circle cx="4.4" cy="8.6" r="1.6" fill="#fff" stroke="#e8343a"/><circle cx="12.3" cy="9" r="1.6" fill="#fff" stroke="#e8343a"/></symbol>
-    <symbol id="i-pt" viewBox="0 0 16 16"><path d="M8 15s5-5.2 5-9A5 5 0 0 0 3 6c0 3.8 5 9 5 9z" fill="#e8343a"/><circle cx="8" cy="6" r="2" fill="#fff"/></symbol>
-    <symbol id="i-ptlist" viewBox="0 0 16 16"><rect x="1.5" y="2" width="13" height="12" fill="#fff" stroke="#556"/><path d="M1.5 5.5h13M1.5 8.5h13M1.5 11.5h13M5.5 2v12" stroke="#9aa"/><path d="M3.5 4.4s1.3-1.3 1.3-2.3a1.3 1.3 0 0 0-2.6 0c0 1 1.3 2.3 1.3 2.3z" fill="#e8343a"/></symbol>
-    <symbol id="i-check" viewBox="0 0 16 16"><path d="M2.5 8.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-    <symbol id="i-sta" viewBox="0 0 16 16"><path d="M1 13.5C5 13.5 7 3 15 3" fill="none" stroke="#f5c542" stroke-width="1.8"/><path d="M5.2 9.6l2 2M9.4 5.2l1.4 2.2" stroke="#e8343a" stroke-width="1.6"/><text x="12" y="15" font-size="6" font-family="Arial" font-weight="700" text-anchor="middle" fill="#2fb2ef">K+</text></symbol>
-    <symbol id="i-gps" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="#2f80ed" stroke-width="1.6"/><circle cx="8" cy="8" r="2.4" fill="#2f80ed"/><path d="M8 0.5v2.6M8 12.9v2.6M0.5 8h2.6M12.9 8h2.6" stroke="#2f80ed" stroke-width="1.6"/></symbol>
-    <symbol id="i-mlog" viewBox="0 0 16 16"><rect x="1.5" y="2" width="13" height="12" fill="#fff" stroke="#556"/><path d="M1.5 5.5h13M1.5 8.5h13M1.5 11.5h13M6 2v12" stroke="#9aa"/><path d="M8 13.2 13.8 7.4" stroke="#e8343a" stroke-width="1.6"/></symbol>
-    <symbol id="i-rtk" viewBox="0 0 16 16"><path d="M8 1.5 4 15M8 1.5l4 13.5M8 1.5v13" stroke="#8a95a3" stroke-width="1.2" fill="none"/><rect x="5" y="0.6" width="6" height="2.6" rx=".6" fill="#ffd43b" stroke="#7a5c00" stroke-width=".6"/><circle cx="13" cy="11" r="2.4" fill="none" stroke="#4dabf7" stroke-width="1.3"/><path d="M10.2 11h5.6M13 8.2v5.6" stroke="#4dabf7" stroke-width="1"/></symbol>
+    <!-- 品牌與通用圖示（統一現代 CAD 雙色線條風格） -->
+    <symbol id="i-logo" viewBox="0 0 32 32">
+      <rect x="2" y="2" width="28" height="28" rx="6" fill="#e53945"/>
+      <path d="M8.8 24.5 15.1 7.5h1.8l6.3 17h-3.4l-1.5-4.3h-4.6l-1.5 4.3z" fill="#fff"/>
+      <path d="M14.6 17.5h2.8L16 12.8z" fill="#e53945"/>
+    </symbol>
+    <symbol id="i-app" viewBox="0 0 16 16">
+      <rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="#e53945"/>
+      <path d="M4.6 11.8 8 4.2l3.4 7.6M5.8 9.2h4.4" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </symbol>
+
+    <!-- 檔案與匯出 -->
+    <symbol id="i-open" viewBox="0 0 16 16">
+      <path d="M1.8 4.2A1.2 1.2 0 0 1 3 3h3l1.3 1.5H13a1.2 1.2 0 0 1 1.2 1.2v6.1A1.2 1.2 0 0 1 13 13H3a1.2 1.2 0 0 1-1.2-1.2z" fill="var(--ic-amber-bg)" stroke="var(--ic-amber)" stroke-width="1.35" stroke-linejoin="round"/>
+      <path d="M1.8 6.8h12.4" stroke="var(--ic-amber)" stroke-width="1.2"/>
+    </symbol>
+    <symbol id="i-new" viewBox="0 0 16 16">
+      <path d="M3.2 1.8h6.3l3.3 3.3v9.1H3.2z" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.3" stroke-linejoin="round"/>
+      <path d="M9.5 1.8v3.3h3.3M5.5 8.5h5M5.5 11h3.5" fill="none" stroke="var(--ic-acc)" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-print" viewBox="0 0 16 16">
+      <path d="M4.5 5.2V2.2h7v3" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.3" stroke-linejoin="round"/>
+      <rect x="1.8" y="5.2" width="12.4" height="5.6" rx="1.4" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.3"/>
+      <path d="M4.5 9.2h7v4.6h-7z" fill="var(--ic-panel)" stroke="var(--ic-acc)" stroke-width="1.3" stroke-linejoin="round"/>
+      <circle cx="11.7" cy="7.5" r=".85" fill="var(--ic-green)"/>
+    </symbol>
+    <symbol id="i-png" viewBox="0 0 16 16">
+      <rect x="1.8" y="2.6" width="12.4" height="10.8" rx="1.5" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.3"/>
+      <path d="M2.4 11.8 5.8 8l2.5 2.4 2.1-2.2 3.2 3.6" fill="none" stroke="var(--ic-acc)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="11" cy="5.8" r="1.2" fill="var(--ic-amber)"/>
+    </symbol>
+    <symbol id="i-dxf" viewBox="0 0 16 16">
+      <path d="M2.5 1.8h7.5l3.5 3.5v8.9h-11z" fill="var(--ic-acc-bg)" stroke="var(--ic-acc)" stroke-width="1.3" stroke-linejoin="round"/>
+      <path d="M10 1.8v3.5h3.5" fill="none" stroke="var(--ic-acc)" stroke-width="1.2" stroke-linejoin="round"/>
+      <text x="8" y="11.8" font-size="4.8" font-family="system-ui,sans-serif" font-weight="700" text-anchor="middle" fill="var(--ic-base)">DXF</text>
+    </symbol>
+
+    <!-- 導覽與檢視 -->
+    <symbol id="i-pan" viewBox="0 0 16 16">
+      <path d="M6.2 13.8c-1.4-1.3-2.9-3.2-3.2-4.2-.2-.7.6-1.1 1.3-.6l1.3 1.1V4.2a.9.9 0 0 1 1.8 0v3.2V3a.9.9 0 0 1 1.8 0v4.4V3.8a.9.9 0 0 1 1.8 0v3.9V5.4a.9.9 0 0 1 1.7 0v4.4c0 1.9-.9 3.2-2.1 4z" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-zoomrt" viewBox="0 0 16 16">
+      <circle cx="6.8" cy="6.8" r="4.6" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.35"/>
+      <path d="M10.4 10.4 14 14" stroke="var(--ic-base)" stroke-width="1.7" stroke-linecap="round"/>
+      <path d="M4.8 6.8h4M6.8 4.8v4" stroke="var(--ic-acc)" stroke-width="1.4" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-zoomw" viewBox="0 0 16 16">
+      <circle cx="6.8" cy="6.8" r="4.6" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.35"/>
+      <path d="M10.4 10.4 14 14" stroke="var(--ic-base)" stroke-width="1.7" stroke-linecap="round"/>
+      <rect x="4.5" y="4.8" width="4.6" height="4" rx=".4" fill="none" stroke="var(--ic-acc)" stroke-width="1.2" stroke-dasharray="1.4 1"/>
+    </symbol>
+    <symbol id="i-zoomp" viewBox="0 0 16 16">
+      <circle cx="6.8" cy="6.8" r="4.6" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.35"/>
+      <path d="M10.4 10.4 14 14" stroke="var(--ic-base)" stroke-width="1.7" stroke-linecap="round"/>
+      <path d="M8.6 7.5A2.2 2.2 0 1 0 6.2 8.8M5 6.8l.4 2.2 2-.6" fill="none" stroke="var(--ic-acc)" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-zoome" viewBox="0 0 16 16">
+      <rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.3"/>
+      <path d="M4.8 7V4.8H7M11.2 7V4.8H9M4.8 9v2.2H7M11.2 9v2.2H9" fill="none" stroke="var(--ic-acc)" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-rotv" viewBox="0 0 16 16">
+      <path d="M3.2 11.4 12.6 6" stroke="var(--ic-base)" stroke-width="1.45" stroke-linecap="round"/>
+      <path d="M12.6 11.4A5.4 5.4 0 1 1 13 6" fill="none" stroke="var(--ic-acc)" stroke-width="1.35" stroke-linecap="round"/>
+      <path d="M13.2 3.3v2.9h-2.9" fill="none" stroke="var(--ic-acc)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-plan" viewBox="0 0 16 16">
+      <path d="M3.2 12.8V3.2M3.2 12.8h9.6M3.2 3.2 1.8 5.4M3.2 3.2l1.4 2.2M12.8 12.8l-2.2-1.4M12.8 12.8l-2.2 1.4" fill="none" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M6.8 6.8h4.5v3.2H6.8z" fill="var(--ic-acc-bg)" stroke="var(--ic-acc)" stroke-width="1.25" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-views" viewBox="0 0 16 16">
+      <rect x="1.8" y="3.2" width="12.4" height="9.6" rx="1.6" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.3"/>
+      <path d="M4.2 10.2 6.8 7.4l2.1 2 2-2.2 1.8 2" fill="none" stroke="var(--ic-acc)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="11.2" cy="5.6" r="1.1" fill="var(--ic-amber)"/>
+    </symbol>
+    <symbol id="i-laywalk" viewBox="0 0 16 16">
+      <path d="M8 2.2 14 5.2 8 8.2 2 5.2z" fill="var(--ic-amber-bg)" stroke="var(--ic-amber)" stroke-width="1.3" stroke-linejoin="round"/>
+      <path d="M2.2 8.4 8 11.2l5.8-2.8M2.2 11.4 8 14.2l5.8-2.8" fill="none" stroke="var(--ic-base)" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" opacity=".7"/>
+    </symbol>
+    <symbol id="i-cal" viewBox="0 0 16 16">
+      <path d="M2 10.8 10.8 2l3.2 3.2L5.2 14z" fill="var(--ic-amber-bg)" stroke="var(--ic-amber)" stroke-width="1.3" stroke-linejoin="round"/>
+      <path d="M5 9l1.2 1.2M7.2 6.8 8.4 8M9.4 4.6l1.2 1.2" stroke="var(--ic-amber)" stroke-width="1.15" stroke-linecap="round"/>
+      <circle cx="12.2" cy="12.2" r="2.6" fill="var(--ic-panel)" stroke="var(--ic-acc)" stroke-width="1.3"/>
+      <path d="M11 12.2h2.4M12.2 11v2.4" stroke="var(--ic-acc)" stroke-width="1.15" stroke-linecap="round"/>
+    </symbol>
+
+    <!-- 現場量測與測量（核心特色） -->
+    <symbol id="i-mea" viewBox="0 0 16 16">
+      <path d="M2.2 12.6 6 6.2l4 3.6 3.8-6.4" fill="none" stroke="var(--ic-red)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      <g fill="var(--ic-panel)" stroke="var(--ic-red)" stroke-width="1.35">
+        <circle cx="2.2" cy="12.6" r="1.45"/><circle cx="6" cy="6.2" r="1.45"/><circle cx="10" cy="9.8" r="1.45"/><circle cx="13.8" cy="3.4" r="1.45"/>
+      </g>
+    </symbol>
+    <symbol id="i-olen" viewBox="0 0 16 16">
+      <path d="M2.2 11.4C5 11.4 5.2 3.8 8.8 3.8s3.2 5.4 5 5.4" fill="none" stroke="var(--ic-acc)" stroke-width="1.9" stroke-linecap="round"/>
+      <path d="M2 14h12M2 12.6v2.8M14 12.6v2.8" stroke="var(--ic-red)" stroke-width="1.35" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-plen" viewBox="0 0 16 16">
+      <path d="M1.8 13C4.2 13 4.8 3.2 8.5 3.2s3.4 8.6 5.7 8.6" fill="none" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round" opacity=".5"/>
+      <path d="M4.6 8.4C5.6 5 6.7 3.2 8.5 3.2s2.8 3.1 3.6 5.6" fill="none" stroke="var(--ic-red)" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="4.6" cy="8.4" r="1.5" fill="var(--ic-panel)" stroke="var(--ic-red)" stroke-width="1.3"/>
+      <circle cx="12.1" cy="8.8" r="1.5" fill="var(--ic-panel)" stroke="var(--ic-red)" stroke-width="1.3"/>
+    </symbol>
+    <symbol id="i-pt" viewBox="0 0 16 16">
+      <path d="M8 14.5s4.6-4.7 4.6-8.2a4.6 4.6 0 0 0-9.2 0C3.4 9.8 8 14.5 8 14.5z" fill="var(--ic-red-bg)" stroke="var(--ic-red)" stroke-width="1.45" stroke-linejoin="round"/>
+      <circle cx="8" cy="6.3" r="1.7" fill="var(--ic-red)"/>
+    </symbol>
+    <symbol id="i-ptlist" viewBox="0 0 16 16">
+      <rect x="2" y="2.2" width="12" height="11.6" rx="1.6" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.3"/>
+      <path d="M2 5.8h12M6.2 5.8v8M2 9.8h12" stroke="var(--ic-base)" stroke-width="1" opacity=".55"/>
+      <circle cx="4.1" cy="4" r="1" fill="var(--ic-red)"/>
+      <path d="M8 4h4.2" stroke="var(--ic-acc)" stroke-width="1.3" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-rtk" viewBox="0 0 16 16">
+      <path d="M7.5 3.6 4.2 14.2M7.5 3.6l3.3 10.6M7.5 3.6v10.2" stroke="var(--ic-base)" stroke-width="1.25" stroke-linecap="round" fill="none"/>
+      <rect x="4.6" y="1.4" width="5.8" height="2.6" rx=".9" fill="var(--ic-amber-bg)" stroke="var(--ic-amber)" stroke-width="1.25"/>
+      <circle cx="12.6" cy="11.2" r="2.3" fill="var(--ic-panel)" stroke="var(--ic-acc)" stroke-width="1.3"/>
+      <path d="M12.6 9.8v2.8M11.2 11.2h2.8" stroke="var(--ic-acc)" stroke-width="1.15" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-sta" viewBox="0 0 16 16">
+      <path d="M1.8 13C5.2 13 7 3.2 14.2 3.2" fill="none" stroke="var(--ic-amber)" stroke-width="1.7" stroke-linecap="round"/>
+      <path d="M5.2 9.2l2.1 2.1M9.2 5.1l1.7 2.1" stroke="var(--ic-red)" stroke-width="1.5" stroke-linecap="round"/>
+      <text x="11.8" y="14.5" font-size="5.6" font-family="system-ui,sans-serif" font-weight="700" text-anchor="middle" fill="var(--ic-acc)">K+</text>
+    </symbol>
+    <symbol id="i-gps" viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="4.6" fill="var(--ic-acc-bg)" stroke="var(--ic-acc)" stroke-width="1.45"/>
+      <circle cx="8" cy="8" r="1.9" fill="var(--ic-acc)"/>
+      <path d="M8 1.2v2.2M8 12.6v2.2M1.2 8h2.2M12.6 8h2.2" stroke="var(--ic-acc)" stroke-width="1.45" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-mlog" viewBox="0 0 16 16">
+      <rect x="2" y="2.2" width="12" height="11.6" rx="1.6" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.3"/>
+      <path d="M4.6 5.6h6.8M4.6 8.4h4.5M4.6 11.2h3" stroke="var(--ic-base)" stroke-width="1.2" stroke-linecap="round" opacity=".75"/>
+      <path d="M9.6 12.2 13.8 8" stroke="var(--ic-red)" stroke-width="1.6" stroke-linecap="round"/>
+    </symbol>
+
+    <!-- 查詢與統計 -->
+    <symbol id="i-qm" viewBox="0 0 16 16">
+      <path d="M8 2v12M2 8h12" stroke="var(--ic-red)" stroke-width="1.35" stroke-linecap="round"/>
+      <path d="M8 2 6.6 4h2.8zM8 14l-1.4-2h2.8zM2 8l2-1.4v2.8zM14 8l-2-1.4v2.8z" fill="var(--ic-red)"/>
+      <circle cx="8" cy="8" r="1.6" fill="var(--ic-panel)" stroke="var(--ic-base)" stroke-width="1.2"/>
+    </symbol>
+    <symbol id="i-dist" viewBox="0 0 16 16">
+      <path d="M2 11.2 11.2 2l2.8 2.8L4.8 14z" fill="var(--ic-amber-bg)" stroke="var(--ic-amber)" stroke-width="1.3" stroke-linejoin="round"/>
+      <path d="M5 9.2l1.2 1.2M7.2 7l1.6 1.6M9.4 4.8l1.2 1.2" stroke="var(--ic-amber)" stroke-width="1.15" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-area" viewBox="0 0 16 16">
+      <path d="M2.4 12.6 4 4.2 9.4 2.4l4.2 4.6-2.4 6.6z" fill="var(--ic-green-bg)" stroke="var(--ic-green)" stroke-width="1.35" stroke-linejoin="round"/>
+      <path d="M4.8 10.6 8.6 6.8M7.2 11.6l3.8-3.8" stroke="var(--ic-green)" stroke-width="1.1" stroke-linecap="round" opacity=".75"/>
+    </symbol>
+    <symbol id="i-tlen" viewBox="0 0 16 16">
+      <path d="M8.5 3H3.4l3.5 5-3.5 5h5.1" fill="none" stroke="var(--ic-acc)" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M9.6 12.5 14 4.2" stroke="var(--ic-red)" stroke-width="1.55" stroke-linecap="round"/>
+      <circle cx="9.6" cy="12.5" r="1.2" fill="var(--ic-red)"/><circle cx="14" cy="4.2" r="1.2" fill="var(--ic-red)"/>
+    </symbol>
+    <symbol id="i-id" viewBox="0 0 16 16">
+      <path d="M7.5 1.8v11.4M1.8 7.5h11.4" stroke="var(--ic-base)" stroke-width="1.2" stroke-linecap="round" opacity=".7"/>
+      <circle cx="7.5" cy="7.5" r="2.5" fill="var(--ic-red-bg)" stroke="var(--ic-red)" stroke-width="1.35"/>
+      <text x="12.4" y="5" font-size="4.6" font-family="system-ui,sans-serif" font-weight="700" text-anchor="middle" fill="var(--ic-acc)">XY</text>
+    </symbol>
+    <symbol id="i-list" viewBox="0 0 16 16">
+      <rect x="2.4" y="1.8" width="11.2" height="12.4" rx="1.5" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.3"/>
+      <path d="M5 5.2h6M5 8h6M5 10.8h4" stroke="var(--ic-acc)" stroke-width="1.3" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-ang" viewBox="0 0 16 16">
+      <path d="M2.4 13.4h11.2M2.4 13.4 11 3" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round"/>
+      <path d="M8.6 13.4A6.2 6.2 0 0 0 6.5 8.8" fill="none" stroke="var(--ic-red)" stroke-width="1.45" stroke-linecap="round"/>
+      <circle cx="11.4" cy="9.6" r="1.2" fill="none" stroke="var(--ic-red)" stroke-width="1.2"/>
+    </symbol>
+    <symbol id="i-rad" viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="5.6" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.3"/>
+      <path d="M8 8l3.9-3.9" stroke="var(--ic-red)" stroke-width="1.5" stroke-linecap="round"/>
+      <circle cx="8" cy="8" r="1.2" fill="var(--ic-red)"/>
+    </symbol>
+
+    <!-- 圖層、特性與選取 -->
+    <symbol id="i-layers" viewBox="0 0 16 16">
+      <path d="M8 2 14.2 5.2 8 8.4 1.8 5.2z" fill="var(--ic-acc-bg)" stroke="var(--ic-acc)" stroke-width="1.3" stroke-linejoin="round"/>
+      <path d="M2.2 8.2 8 11.2l5.8-3" fill="none" stroke="var(--ic-base)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M2.2 11.2 8 14.2l5.8-3" fill="none" stroke="var(--ic-green)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-props" viewBox="0 0 16 16">
+      <rect x="2" y="2" width="12" height="12" rx="1.6" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.3"/>
+      <path d="M2 5.4h12M6.4 5.4V14M2 9.6h12" stroke="var(--ic-base)" stroke-width="1.05" opacity=".6"/>
+      <path d="M3.6 3.7h8.8" stroke="var(--ic-acc)" stroke-width="1.5" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-qsel" viewBox="0 0 16 16">
+      <path d="M2 2.4h9.4L7.8 7v5.2L5.6 13.8V7z" fill="var(--ic-acc-bg)" stroke="var(--ic-acc)" stroke-width="1.3" stroke-linejoin="round"/>
+      <path d="M10.4 9.2 14.6 11l-1.9.7 1.3 2.1-1 .6-1.3-2.1-1.3 1.2z" fill="var(--ic-base)"/>
+    </symbol>
+    <symbol id="i-ssim" viewBox="0 0 16 16">
+      <rect x="1.8" y="2.2" width="5.8" height="4.8" rx="1" fill="var(--ic-green-bg)" stroke="var(--ic-green)" stroke-width="1.3"/>
+      <rect x="8.4" y="9" width="5.8" height="4.8" rx="1" fill="var(--ic-green-bg)" stroke="var(--ic-green)" stroke-width="1.3"/>
+      <path d="M9.4 4.6h4M2.6 11.4h4" stroke="var(--ic-base)" stroke-width="1.2" stroke-linecap="round" stroke-dasharray="1.5 1.5"/>
+    </symbol>
+    <symbol id="i-dx" viewBox="0 0 16 16">
+      <rect x="2" y="2.2" width="12" height="11.6" rx="1.5" fill="var(--ic-green-bg)" stroke="var(--ic-green)" stroke-width="1.3"/>
+      <path d="M2 5.6h12M6.2 5.6v8.2M10.2 5.6v8.2M2 9.6h12" stroke="var(--ic-green)" stroke-width="1" opacity=".7"/>
+    </symbol>
+    <symbol id="i-block" viewBox="0 0 16 16">
+      <path d="M8 1.8 14 5v6l-6 3.2L2 11V5z" fill="var(--ic-acc-bg)" stroke="var(--ic-acc)" stroke-width="1.3" stroke-linejoin="round"/>
+      <path d="M2 5 8 8.2 14 5M8 8.2v6" fill="none" stroke="var(--ic-acc)" stroke-width="1.2"/>
+    </symbol>
+    <symbol id="i-find" viewBox="0 0 16 16">
+      <path d="M3.2 11.4 5.7 3.6h1l2.5 7.8M4.1 9h4.2" fill="none" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="10.8" cy="9.8" r="2.6" fill="var(--ic-panel)" stroke="var(--ic-acc)" stroke-width="1.35"/>
+      <path d="M12.7 11.7 14.5 13.5" stroke="var(--ic-acc)" stroke-width="1.6" stroke-linecap="round"/>
+    </symbol>
+
+    <!-- 標註、尺寸與繪圖 -->
+    <symbol id="i-redline" viewBox="0 0 16 16">
+      <path d="M2 13.2 4.8 7.5l3.6 2.8 5.2-7.1" fill="none" stroke="var(--ic-red)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="2" cy="13.2" r="1.25" fill="var(--ic-red)"/><circle cx="13.6" cy="3.2" r="1.25" fill="var(--ic-red)"/>
+    </symbol>
+    <symbol id="i-cloud" viewBox="0 0 16 16">
+      <path d="M3.5 11.4a1.7 1.7 0 0 1-.2-3.3 1.9 1.9 0 0 1 2.2-2.5 2.1 2.1 0 0 1 3.5-.6 1.9 1.9 0 0 1 3.1 1 1.7 1.7 0 0 1 1.5 2.2 1.7 1.7 0 0 1-.8 3.2 1.8 1.8 0 0 1-2.9.6 1.8 1.8 0 0 1-2.9 0 1.8 1.8 0 0 1-3.5-.6z" fill="var(--ic-red-bg)" stroke="var(--ic-red)" stroke-width="1.25" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-mktext" viewBox="0 0 16 16">
+      <rect x="2" y="2" width="12" height="12" rx="1.6" fill="var(--ic-red-bg)" stroke="var(--ic-red)" stroke-width="1.2" stroke-dasharray="2.2 1.4"/>
+      <path d="M5.2 11.4 8 4.6l2.8 6.8M6.1 9.2h3.8" fill="none" stroke="var(--ic-red)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-dimlin" viewBox="0 0 16 16">
+      <path d="M2.4 3.2v9.6M13.6 3.2v9.6" stroke="var(--ic-base)" stroke-width="1.2" stroke-linecap="round" opacity=".7"/>
+      <path d="M2.4 6h11.2M4.4 4.6 2.4 6l2 1.4M11.6 4.6 13.6 6l-2 1.4" fill="none" stroke="var(--ic-acc)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="2.4" y="9.4" width="11.2" height="3.6" rx=".6" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.15"/>
+    </symbol>
+    <symbol id="i-dimali" viewBox="0 0 16 16">
+      <path d="M2.4 11.4 11.4 2.4" stroke="var(--ic-base)" stroke-width="1.4" stroke-linecap="round"/>
+      <path d="M4.8 13.8 13.8 4.8" stroke="var(--ic-acc)" stroke-width="1.45" stroke-linecap="round"/>
+      <path d="M2.4 11.4l2.4 2.4M11.4 2.4l2.4 2.4" stroke="var(--ic-base)" stroke-width="1.1" opacity=".65"/>
+    </symbol>
+    <symbol id="i-dimang" viewBox="0 0 16 16">
+      <path d="M2.4 13.4h11.2M2.4 13.4 9.6 2.6" stroke="var(--ic-base)" stroke-width="1.3" stroke-linecap="round"/>
+      <path d="M10.8 13.4A8.4 8.4 0 0 0 6.8 6.4" fill="none" stroke="var(--ic-acc)" stroke-width="1.45" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-line" viewBox="0 0 16 16">
+      <path d="M3 13 13 3" stroke="var(--ic-red)" stroke-width="1.55" stroke-linecap="round"/>
+      <circle cx="3" cy="13" r="1.5" fill="var(--ic-panel)" stroke="var(--ic-base)" stroke-width="1.25"/>
+      <circle cx="13" cy="3" r="1.5" fill="var(--ic-panel)" stroke="var(--ic-base)" stroke-width="1.25"/>
+    </symbol>
+    <symbol id="i-rect" viewBox="0 0 16 16">
+      <rect x="2.4" y="3.8" width="11.2" height="8.4" rx="1" fill="var(--ic-red-bg)" stroke="var(--ic-red)" stroke-width="1.45"/>
+    </symbol>
+    <symbol id="i-circle" viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="5.5" fill="var(--ic-red-bg)" stroke="var(--ic-red)" stroke-width="1.45"/>
+    </symbol>
+    <symbol id="i-leader" viewBox="0 0 16 16">
+      <path d="M2.6 13.4 7.8 6h5.6" fill="none" stroke="var(--ic-red)" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M2.6 13.4l.8-3.1 2 1.4z" fill="var(--ic-red)"/>
+      <path d="M9.2 3.6h4.2" stroke="var(--ic-base)" stroke-width="1.3" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-move" viewBox="0 0 16 16">
+      <path d="M8 2v12M2 8h12M8 2 6.4 4M8 2l1.6 2M8 14l-1.6-2M8 14l1.6-2M2 8l2-1.6M2 8l2 1.6M14 8l-2-1.6M14 8l-2 1.6" fill="none" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16">
+      <rect x="2.2" y="2.2" width="7.4" height="7.4" rx="1.2" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.3"/>
+      <rect x="6.4" y="6.4" width="7.4" height="7.4" rx="1.2" fill="var(--ic-acc-bg)" stroke="var(--ic-acc)" stroke-width="1.3"/>
+    </symbol>
+    <symbol id="i-del" viewBox="0 0 16 16">
+      <path d="M3.4 4.4h9.2l-.9 9.4H4.3z" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.3" stroke-linejoin="round"/>
+      <path d="M2.2 4.4h11.6M6 2.4h4" stroke="var(--ic-base)" stroke-width="1.3" stroke-linecap="round"/>
+      <path d="M6.4 7.2 9.6 11M9.6 7.2 6.4 11" stroke="var(--ic-red)" stroke-width="1.3" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-erase" viewBox="0 0 16 16">
+      <path d="M9.4 2.4 14 7 8 13H4.8L1.8 10z" fill="var(--ic-red-bg)" stroke="var(--ic-red)" stroke-width="1.3" stroke-linejoin="round"/>
+      <path d="M5.2 6.6 9.8 11.2M8 13h6" stroke="var(--ic-base)" stroke-width="1.25" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-undo" viewBox="0 0 16 16">
+      <path d="M5.4 5h5.2a3.3 3.3 0 0 1 0 6.6H6.2" fill="none" stroke="var(--ic-acc)" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M6.4 2.4 3.4 5l3 2.6" fill="none" stroke="var(--ic-acc)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-redo" viewBox="0 0 16 16">
+      <path d="M10.6 5H5.4a3.3 3.3 0 0 0 0 6.6h4.4" fill="none" stroke="var(--ic-acc)" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M9.6 2.4 12.6 5l-3 2.6" fill="none" stroke="var(--ic-acc)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+
+    <!-- 圖層狀態與說明 -->
+    <symbol id="i-help" viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="6" fill="var(--ic-acc-bg)" stroke="var(--ic-acc)" stroke-width="1.35"/>
+      <path d="M6.2 6.2a1.9 1.9 0 0 1 3.6.6c0 1.2-1.8 1.4-1.8 2.6" fill="none" stroke="var(--ic-base)" stroke-width="1.45" stroke-linecap="round"/>
+      <circle cx="8" cy="11.6" r=".85" fill="var(--ic-base)"/>
+    </symbol>
+    <symbol id="i-info" viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="6" fill="var(--ic-acc-bg)" stroke="var(--ic-acc)" stroke-width="1.35"/>
+      <path d="M8 7.2v4.2" stroke="var(--ic-base)" stroke-width="1.5" stroke-linecap="round"/>
+      <circle cx="8" cy="4.8" r=".9" fill="var(--ic-base)"/>
+    </symbol>
+    <symbol id="i-bulb-on" viewBox="0 0 16 16">
+      <path d="M8 1.8a4.2 4.2 0 0 0-2.4 7.7V11.8h4.8V9.5A4.2 4.2 0 0 0 8 1.8z" fill="var(--ic-amber-bg)" stroke="var(--ic-amber)" stroke-width="1.3" stroke-linejoin="round"/>
+      <path d="M6.2 13.8h3.6" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-bulb-off" viewBox="0 0 16 16">
+      <path d="M8 1.8a4.2 4.2 0 0 0-2.4 7.7V11.8h4.8V9.5A4.2 4.2 0 0 0 8 1.8z" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.3" stroke-linejoin="round" opacity=".6"/>
+      <path d="M6.2 13.8h3.6" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round" opacity=".6"/>
+    </symbol>
+    <symbol id="i-sun" viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="2.8" fill="var(--ic-amber-bg)" stroke="var(--ic-amber)" stroke-width="1.3"/>
+      <path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M3.5 12.5l1.1-1.1M11.4 4.6l1.1-1.1" stroke="var(--ic-amber)" stroke-width="1.3" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-snow" viewBox="0 0 16 16">
+      <path d="M8 1.8v12.4M2.6 4.9l10.8 6.2M2.6 11.1l10.8-6.2" stroke="var(--ic-acc)" stroke-width="1.35" stroke-linecap="round"/>
+      <path d="M6.4 2.8 8 4.1l1.6-1.3M6.4 13.2 8 11.9l1.6 1.3" fill="none" stroke="var(--ic-acc)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-lock-open" viewBox="0 0 16 16">
+      <path d="M10.2 7.2V4.8a2.2 2.2 0 0 1 4.4 0" fill="none" stroke="var(--ic-base)" stroke-width="1.3" stroke-linecap="round" opacity=".7"/>
+      <rect x="2.2" y="7.2" width="8.6" height="6.8" rx="1.4" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.3"/>
+    </symbol>
+    <symbol id="i-lock" viewBox="0 0 16 16">
+      <path d="M5.2 7.2V4.8a2.8 2.8 0 0 1 5.6 0v2.4" fill="none" stroke="var(--ic-amber)" stroke-width="1.35" stroke-linecap="round"/>
+      <rect x="3.2" y="7.2" width="9.6" height="6.8" rx="1.4" fill="var(--ic-amber-bg)" stroke="var(--ic-amber)" stroke-width="1.35"/>
+    </symbol>
+    <symbol id="i-opts" viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="2.4" fill="none" stroke="var(--ic-base)" stroke-width="1.35"/>
+      <path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M3.8 12.2l1.1-1.1M11.1 4.9l1.1-1.1" stroke="var(--ic-base)" stroke-width="1.5" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="i-theme" viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="5.8" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.35"/>
+      <path d="M8 2.2a5.8 5.8 0 0 1 0 11.6z" fill="var(--ic-base)"/>
+    </symbol>
+
+    <!-- 單色控制項（繼承 currentColor） -->
+    <symbol id="i-close" viewBox="0 0 16 16"><path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-search" viewBox="0 0 16 16"><circle cx="6.8" cy="6.8" r="4.4" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M10.2 10.2 13.8 13.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-home" viewBox="0 0 16 16"><path d="M2.2 7.8 8 2.8l5.8 5M4 6.8v6.4h3V9.8h2v3.4h3V6.8" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 16 16"><path d="M2 5.4h12M2 10.6h12M5.4 2v12M10.6 2v12" stroke="currentColor" stroke-width="1.15"/><rect x="2" y="2" width="12" height="12" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.2"/></symbol>
+    <symbol id="i-ortho" viewBox="0 0 16 16"><path d="M3.2 2.4v10.4h10.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.2 12.8 11.8 4.2" stroke="currentColor" stroke-width="1" stroke-dasharray="1.6 1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-osnap" viewBox="0 0 16 16"><rect x="4.4" y="4.4" width="7.2" height="7.2" rx=".8" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1v3.4M8 11.6V15M1 8h3.4M11.6 8H15" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></symbol>
+    <symbol id="i-lwt" viewBox="0 0 16 16"><path d="M2.2 3.6h11.6" stroke="currentColor" stroke-width="1" stroke-linecap="round"/><path d="M2.2 7.8h11.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M2.2 12.4h11.6" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-dyn" viewBox="0 0 16 16"><path d="M3 2.8 7 12.6l1.5-4.1L12.6 7z" fill="currentColor"/><rect x="8.8" y="10.4" width="5.8" height="4" rx=".8" fill="none" stroke="currentColor" stroke-width="1.2"/></symbol>
+    <symbol id="i-model" viewBox="0 0 16 16"><rect x="2" y="3.2" width="12" height="9.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.2 10.4 7 6.4l2.1 2.8 1.5-1.8 1.8 3" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 16 16"><path d="M4.2 10 8 6.2 11.8 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-prompt" viewBox="0 0 16 16"><path d="M2.5 4.2 6.2 8l-3.7 3.8M8 12h5.5" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="M2.8 8.4 6.2 11.8 13.2 4.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </defs>
 </svg>
 <div id="app">
@@ -132,37 +384,31 @@
 
   <nav id="ribtabs" role="tablist">
     <button class="rtab on" data-rt="home">常用</button>
+    <button class="rtab" data-rt="survey">測量</button>
     <button class="rtab" data-rt="annot">註解</button>
     <button class="rtab" data-rt="view">檢視</button>
-    <button class="rtab" data-rt="output">輸出</button>
-    <button class="rtab" data-rt="help">說明</button>
+    <button class="rtab" data-rt="output">輸出與說明</button>
     <span class="rfill"></span>
-    <button id="ribMin" class="rmin" title="最小化功能區"><svg><use href="#i-chev"/></svg></button>
+    <button id="ribMin" class="rmin" title="最小化 / 展開功能區"><svg><use href="#i-chev"/></svg></button>
   </nav>
 
   <div id="ribbon">
     <button class="rscroll rscroll-l" id="ribScrollL" title="向左捲動功能區" aria-label="向左捲動功能區" hidden>‹</button>
     <button class="rscroll rscroll-r" id="ribScrollR" title="向右捲動功能區" aria-label="向右捲動功能區" hidden>›</button>
+
+    <!-- 常用：聚焦核心 CAD 流程，一般桌機螢幕免橫捲 -->
     <div class="rpanels on" data-rp="home">
       <section class="rpanel main"><div class="rbody">
         <button class="rb lg" data-cmd="MEA"><svg><use href="#i-mea"/></svg><span>量長度</span></button>
-        <button class="rb lg" data-cmd="OLEN"><svg><use href="#i-olen"/></svg><span>物件長度</span></button>
-        <button class="rb lg" data-cmd="PLEN"><svg><use href="#i-plen"/></svg><span>沿線長度</span></button>
         <button class="rb lg" data-cmd="PT"><svg><use href="#i-pt"/></svg><span>點位</span></button>
-        <button class="rb lg" data-cmd="PTLIST"><svg><use href="#i-ptlist"/></svg><span>點位表</span></button>
-        <button class="rb lg" data-cmd="RTK"><svg><use href="#i-rtk"/></svg><span>匯入測量點</span></button>
-        <button class="rb lg" data-cmd="RTKLIST"><svg><use href="#i-ptlist"/></svg><span>測量點表</span></button>
         <button class="rb lg" data-cmd="STA"><svg><use href="#i-sta"/></svg><span>樁號</span></button>
         <button class="rb lg" data-cmd="GPS"><svg><use href="#i-gps"/></svg><span>我的位置</span></button>
-        <button class="rb lg" data-cmd="MLOG"><svg><use href="#i-mlog"/></svg><span>量測紀錄表</span></button>
-      </div><div class="rtitle">量長度 / 點位</div></section>
-      <section class="rpanel"><div class="rbody">
-        <button class="rb lg" data-cmd="OPEN"><svg><use href="#i-open"/></svg><span>開啟</span></button>
         <div class="rcol">
-          <button class="rb sm" data-cmd="PLOT"><svg><use href="#i-print"/></svg><span>列印</span></button>
-          <button class="rb sm" data-cmd="PNGOUT"><svg><use href="#i-png"/></svg><span>匯出圖片</span></button>
-          <button class="rb sm" data-cmd="DXFOUT"><svg><use href="#i-dxf"/></svg><span>轉存 DXF</span></button>
-        </div></div><div class="rtitle">檔案</div></section>
+          <button class="rb sm" data-cmd="OLEN"><svg><use href="#i-olen"/></svg><span>物件長度</span></button>
+          <button class="rb sm" data-cmd="PLEN"><svg><use href="#i-plen"/></svg><span>沿線長度</span></button>
+          <button class="rb sm" data-cmd="QM"><svg><use href="#i-qm"/></svg><span>快速量測</span></button>
+        </div>
+      </div><div class="rtitle">現場量測</div></section>
       <section class="rpanel"><div class="rbody">
         <button class="rb lg" data-cmd="ZOOM E"><svg><use href="#i-zoome"/></svg><span>實際範圍</span></button>
         <div class="rcol">
@@ -178,9 +424,9 @@
           <button class="rb sm" data-cmd="LIST"><svg><use href="#i-list"/></svg><span>列示</span></button>
         </div>
         <div class="rcol">
-          <button class="rb sm" data-cmd="QM"><svg><use href="#i-qm"/></svg><span>快速量測</span></button>
           <button class="rb sm" data-cmd="DIMANGULAR"><svg><use href="#i-ang"/></svg><span>角度</span></button>
           <button class="rb sm" data-cmd="DIMRADIUS"><svg><use href="#i-rad"/></svg><span>半徑</span></button>
+          <button class="rb sm" data-cmd="PTLIST"><svg><use href="#i-ptlist"/></svg><span>點位表</span></button>
         </div></div><div class="rtitle">查詢</div></section>
       <section class="rpanel"><div class="rbody">
         <button class="rb lg" data-cmd="LAYER"><svg><use href="#i-layers"/></svg><span>圖層性質</span></button>
@@ -210,10 +456,39 @@
           <button class="rb sm" data-cmd="DATAEXTRACTION"><svg><use href="#i-dx"/></svg><span>屬性擷取</span></button>
           <button class="rb sm" data-cmd="BCOUNT"><svg><use href="#i-block"/></svg><span>圖塊統計</span></button>
         </div>
-        <button class="rb lg" data-cmd="FIND"><svg><use href="#i-find"/></svg><span>尋找文字</span></button>
-      </div><div class="rtitle">選取 / 公用程式</div></section>
+      </div><div class="rtitle">選取 / 統計</div></section>
     </div>
 
+    <!-- 測量：土木／現場測量完整工具集 -->
+    <div class="rpanels" data-rp="survey">
+      <section class="rpanel main"><div class="rbody">
+        <button class="rb lg" data-cmd="MEA"><svg><use href="#i-mea"/></svg><span>量長度</span></button>
+        <button class="rb lg" data-cmd="OLEN"><svg><use href="#i-olen"/></svg><span>物件長度</span></button>
+        <button class="rb lg" data-cmd="PLEN"><svg><use href="#i-plen"/></svg><span>沿線長度</span></button>
+        <button class="rb lg" data-cmd="QM"><svg><use href="#i-qm"/></svg><span>快速量測</span></button>
+      </div><div class="rtitle">線段量測</div></section>
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="PT"><svg><use href="#i-pt"/></svg><span>點位</span></button>
+        <button class="rb lg" data-cmd="PTLIST"><svg><use href="#i-ptlist"/></svg><span>點位表</span></button>
+        <button class="rb lg" data-cmd="ID"><svg><use href="#i-id"/></svg><span>座標查詢</span></button>
+      </div><div class="rtitle">點位與座標</div></section>
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="RTK"><svg><use href="#i-rtk"/></svg><span>匯入測量點</span></button>
+        <button class="rb lg" data-cmd="RTKLIST"><svg><use href="#i-ptlist"/></svg><span>測量點表</span></button>
+      </div><div class="rtitle">RTK 測量點</div></section>
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="STA"><svg><use href="#i-sta"/></svg><span>樁號</span></button>
+        <button class="rb lg" data-cmd="GPS"><svg><use href="#i-gps"/></svg><span>我的位置</span></button>
+      </div><div class="rtitle">道路樁號與 GPS</div></section>
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="MLOG"><svg><use href="#i-mlog"/></svg><span>量測紀錄表</span></button>
+        <button class="rb lg" data-cmd="TLEN"><svg><use href="#i-tlen"/></svg><span>長度統計</span></button>
+        <button class="rb lg" data-cmd="BCOUNT"><svg><use href="#i-block"/></svg><span>圖塊統計</span></button>
+        <button class="rb lg" data-cmd="SCALECAL"><svg><use href="#i-cal"/></svg><span>比例校正</span></button>
+      </div><div class="rtitle">紀錄與統計</div></section>
+    </div>
+
+    <!-- 註解 -->
     <div class="rpanels" data-rp="annot">
       <section class="rpanel"><div class="rbody">
         <button class="rb lg" data-cmd="RL"><svg><use href="#i-redline"/></svg><span>紅線</span></button>
@@ -252,15 +527,12 @@
         </div></div><div class="rtitle">修改標註</div></section>
       <section class="rpanel"><div class="rbody">
         <button class="rb lg" data-cmd="DIST M"><svg><use href="#i-dist"/></svg><span>多點距離</span></button>
-        <button class="rb lg" data-cmd="AREA"><svg><use href="#i-area"/></svg><span>面積</span></button>
-        <button class="rb lg" data-cmd="ID"><svg><use href="#i-id"/></svg><span>座標</span></button>
-      </div><div class="rtitle">量測標註</div></section>
-      <section class="rpanel"><div class="rbody">
         <button class="rb lg" data-cmd="MKDXF"><svg><use href="#i-dxf"/></svg><span>標註 DXF</span></button>
         <button class="rb lg" data-cmd="FIND"><svg><use href="#i-find"/></svg><span>尋找文字</span></button>
-      </div><div class="rtitle">匯出 / 文字</div></section>
+      </div><div class="rtitle">距離 / 匯出</div></section>
     </div>
 
+    <!-- 檢視 -->
     <div class="rpanels" data-rp="view">
       <section class="rpanel"><div class="rbody">
         <button class="rb lg" data-cmd="ZOOM E"><svg><use href="#i-zoome"/></svg><span>實際範圍</span></button>
@@ -280,13 +552,11 @@
         <button class="rb lg" data-cmd="SCALECAL"><svg><use href="#i-cal"/></svg><span>比例校正</span></button>
       </div><div class="rtitle">畫面 / 比例</div></section>
       <section class="rpanel"><div class="rbody">
-        <div class="rcol">
-          <button class="rb sm" data-cmd="THEME gray" data-theme="gray"><i class="tsw" style="background:#212830"></i><span>深色（預設）</span></button>
-          <button class="rb sm" data-cmd="THEME dark" data-theme="dark"><i class="tsw" style="background:#000"></i><span>黑底</span></button>
-          <button class="rb sm" data-cmd="THEME light" data-theme="light"><i class="tsw" style="background:#fff"></i><span>白底</span></button>
-        </div>
-        <div class="rcol">
-          <button class="rb sm" data-cmd="THEME blue" data-theme="blue"><i class="tsw" style="background:#0d3b7a"></i><span>工程藍晒</span></button>
+        <div class="theme-grid" role="radiogroup" aria-label="畫布背景">
+          <button class="rb sm theme-pill" data-cmd="THEME gray" data-theme="gray" role="radio"><i class="tsw" style="background:#212830"></i><span>深色</span></button>
+          <button class="rb sm theme-pill" data-cmd="THEME dark" data-theme="dark" role="radio"><i class="tsw" style="background:#000"></i><span>黑底</span></button>
+          <button class="rb sm theme-pill" data-cmd="THEME light" data-theme="light" role="radio"><i class="tsw" style="background:#fff"></i><span>白底</span></button>
+          <button class="rb sm theme-pill" data-cmd="THEME blue" data-theme="blue" role="radio"><i class="tsw" style="background:#0d3b7a"></i><span>藍晒</span></button>
         </div></div><div class="rtitle">背景</div></section>
       <section class="rpanel rpanel-props"><div class="rbody">
         <button class="rb lg" data-cmd="PROPERTIES"><svg><use href="#i-props"/></svg><span>特性</span></button>
@@ -295,24 +565,23 @@
       </div><div class="rtitle">選項板</div></section>
     </div>
 
+    <!-- 輸出與說明：整併原本過空的兩個分頁 -->
     <div class="rpanels" data-rp="output">
       <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="OPEN"><svg><use href="#i-open"/></svg><span>開啟檔案</span></button>
         <button class="rb lg" data-cmd="PLOT"><svg><use href="#i-print"/></svg><span>按比例列印</span></button>
         <button class="rb lg" data-cmd="PNGOUT"><svg><use href="#i-png"/></svg><span>匯出圖片</span></button>
-      </div><div class="rtitle">出圖</div></section>
+      </div><div class="rtitle">檔案與出圖</div></section>
       <section class="rpanel"><div class="rbody">
         <button class="rb lg" data-cmd="DXFOUT"><svg><use href="#i-dxf"/></svg><span>轉存 DXF</span></button>
         <button class="rb lg" data-cmd="MKDXF"><svg><use href="#i-redline"/></svg><span>標註 DXF</span></button>
       </div><div class="rtitle">匯出</div></section>
-    </div>
-
-    <div class="rpanels" data-rp="help">
       <section class="rpanel"><div class="rbody">
         <button class="rb lg" data-cmd="HELP"><svg><use href="#i-help"/></svg><span>快速說明</span></button>
-        <button class="rb lg" data-cmd="DOCS"><svg><use href="#i-list"/></svg><span>完整說明網頁</span></button>
+        <button class="rb lg" data-cmd="DOCS"><svg><use href="#i-list"/></svg><span>完整說明</span></button>
         <button class="rb lg" data-cmd="ABOUTFILE"><svg><use href="#i-info"/></svg><span>圖檔資訊</span></button>
         <button class="rb lg" data-cmd="ABOUT"><svg><use href="#i-app"/></svg><span>關於</span></button>
-      </div><div class="rtitle">說明</div></section>
+      </div><div class="rtitle">說明與資訊</div></section>
     </div>
   </div>
 
@@ -327,7 +596,7 @@
       <canvas id="cv"></canvas>
       <canvas id="ov"></canvas>
       <div id="vtitle">[-][俯視][2D 線架構]</div>
-      <div id="quickbar" role="toolbar" aria-label="量長度與點位">
+      <div id="quickbar" role="toolbar" aria-label="快速量測工具列">
         <button data-cmd="MEA" title="量長度 (MEA)"><svg><use href="#i-mea"/></svg><span>量長度</span></button>
         <button data-cmd="OLEN" title="物件長度 (OLEN)"><svg><use href="#i-olen"/></svg><span>物件長度</span></button>
         <button data-cmd="PLEN" title="沿線長度 (PLEN)"><svg><use href="#i-plen"/></svg><span>沿線</span></button>
@@ -372,26 +641,75 @@
       <div id="welcome">
         <div class="startpage">
           <div class="st-left">
-            <div class="st-brand"><svg><use href="#i-logo"/></svg><div><b>CAD 看圖</b><span>DWG / DXF 檢視器</span></div></div>
-            <button class="st-open" data-cmd="OPEN"><svg><use href="#i-open"/></svg>開啟檔案…</button>
+            <div class="st-brand">
+              <svg><use href="#i-logo"/></svg>
+              <div>
+                <b>CAD 看圖</b>
+                <span>DWG / DXF 檢視器</span>
+              </div>
+            </div>
+            <div class="st-badges">
+              <span class="st-badge">本機運算不上傳</span>
+              <span class="st-badge">離線可用</span>
+              <span class="st-badge">TWD97 / GPS</span>
+            </div>
+            <button class="st-open" data-cmd="OPEN"><svg><use href="#i-open"/></svg>開啟圖檔…</button>
             <button class="st-sample" data-cmd="SAMPLE"><svg><use href="#i-new"/></svg>載入範例圖檔（道路管線 TWD97）</button>
-            <p class="st-note">DWG / DXF，圖檔只在這台裝置上處理，不會上傳。<br>也可以直接把檔案拖曳到這裡。</p>
+            <p class="st-note">支援 DWG / DXF，也可直接將檔案拖曳到畫面中開啟。</p>
             <h3 class="st-h">最近使用的圖檔</h3>
             <div id="recentList"></div>
-            <a class="st-link" href="docs/" target="_blank" rel="noopener">完整使用說明（含圖解）</a>
-            <div class="st-ios" id="iosHint" hidden><b>iPhone / iPad 安裝成 App</b><span>在 Safari 按下方「分享」<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 1v9M5 4l3-3 3 3M3 7v7h10V7" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>→「加入主畫面」，之後從主畫面開啟、沒網路也能用。</span></div>
+            <a class="st-link" href="docs/" target="_blank" rel="noopener">完整使用說明（含圖解）→</a>
+            <div class="st-ios" id="iosHint" hidden><b>iPhone / iPad 安裝成 App</b><span>在 Safari 按下方「分享」<svg viewBox="0 0 16 16" width="14" height="14"><path d="M8 1v9M5 4l3-3 3 3M3 7v7h10V7" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>→「加入主畫面」，之後可離線直接開啟。</span></div>
           </div>
           <div class="st-right">
-            <h2>快速入門</h2>
+            <div class="st-sec-head">
+              <h2>現場核心功能</h2>
+              <span class="st-sec-sub">土木、管線與工地量測常用</span>
+            </div>
+            <div class="st-cards st-cards-hl">
+              <div class="st-card hl">
+                <div class="st-ctitle"><svg><use href="#i-mea"/></svg><b>量長度</b></div>
+                <span>連續點選標出分段與合計；也支援點管線算總長，或沿彎曲管線量兩點距離。</span>
+              </div>
+              <div class="st-card hl">
+                <div class="st-ctitle"><svg><use href="#i-sta"/></svg><b>樁號與 GPS</b></div>
+                <span>點中心線查樁號與左右偏距、輸入樁號定位；TWD97 圖面可用手機 GPS 顯示位置。</span>
+              </div>
+              <div class="st-card hl">
+                <div class="st-ctitle"><svg><use href="#i-pt"/></svg><b>點位與 RTK</b></div>
+                <span>標示 P1、P2… 座標並匯入 RTK 測量點；可複製 Excel、匯出 CSV 或開 Google 地圖。</span>
+              </div>
+            </div>
+
+            <div class="st-sec-head" style="margin-top:20px">
+              <h2>操作與常用工具</h2>
+              <span class="st-sec-sub">相容 AutoCAD 指令與快捷操作</span>
+            </div>
             <div class="st-cards">
-              <div class="st-card hl"><b>量長度</b><span>點選連續量測，每段與合計標在圖上；也能點管線直接得到長度，或沿著彎曲管線量兩點間長度。</span></div>
-              <div class="st-card hl"><b>樁號與 GPS</b><span>選中心線查樁號與左右偏距、輸入樁號跳過去；TWD97 圖面可用手機 GPS 顯示目前位置。</span></div>
-              <div class="st-card hl"><b>點位</b><span>點選標示 P1、P2… 的 E / N 座標，點位表可複製到 Excel、匯出 CSV，TWD97 圖面可開 Google 地圖。</span></div>
-              <div class="st-card"><b>瀏覽</b><span>滾輪縮放、中鍵拖曳平移、雙按中鍵看全圖。手機兩指縮放、單指平移。</span></div>
-              <div class="st-card"><b>指令</b><span>直接打 DI、AA、LA、Z E… 會自動建議指令，Enter 或空白鍵執行。</span></div>
-              <div class="st-card"><b>統計</b><span>TLEN 依圖層統計長度面積，BCOUNT 算圖塊數量，可複製到 Excel。</span></div>
-              <div class="st-card"><b>標註</b><span>紅線、修訂雲形、文字註記，可列印、匯出 PNG 或同座標 DXF。</span></div>
-              <div class="st-card"><b>中文</b><span>Big5 / UTF-8 自動判斷；有亂碼時在狀態列切換編碼。</span></div>
+              <div class="st-card">
+                <div class="st-ctitle"><svg><use href="#i-pan"/></svg><b>瀏覽操作</b></div>
+                <span>滾輪縮放、中鍵拖曳平移、雙擊中鍵全圖；手機支援雙指縮放與單指平移。</span>
+              </div>
+              <div class="st-card">
+                <div class="st-ctitle"><svg><use href="#i-prompt"/></svg><b>快捷指令</b></div>
+                <span>輸入 DI、AA、LA、ZE 等指令即自動提示，按 Enter 或空白鍵執行。</span>
+              </div>
+              <div class="st-card">
+                <div class="st-ctitle"><svg><use href="#i-tlen"/></svg><b>統計分析</b></div>
+                <span>TLEN 依圖層統計長度與面積，BCOUNT 計算圖塊數量，一鍵複製到 Excel。</span>
+              </div>
+              <div class="st-card">
+                <div class="st-ctitle"><svg><use href="#i-redline"/></svg><b>標註與尺寸</b></div>
+                <span>支援紅線、修訂雲形、文字註記與尺寸標註，可列印或匯出同座標 DXF。</span>
+              </div>
+              <div class="st-card">
+                <div class="st-ctitle"><svg><use href="#i-layers"/></svg><b>圖層與匯出</b></div>
+                <span>快速隔離／開關圖層與檢視特性，並支援按比例列印 PDF 與匯出 PNG。</span>
+              </div>
+              <div class="st-card">
+                <div class="st-ctitle"><svg><use href="#i-find"/></svg><b>中文編碼</b></div>
+                <span>自動判斷 Big5 / UTF-8；若圖面出現亂碼，可於右下角狀態列即時切換。</span>
+              </div>
             </div>
           </div>
         </div>
@@ -411,7 +729,6 @@
     </div>
     <span class="sfill"></span>
     <span id="coords">0.0000, 0.0000, 0.0000</span>
-    <span class="stmodel"><svg><use href="#i-model"/></svg>模型</span>
     <button class="calchip" id="calibChip" hidden data-cmd="SCALECAL" title="比例校正中（點一下可重新校正或輸入 R 取消）"></button>
     <button class="stog" data-tog="grid" title="格線 (F7)"><svg><use href="#i-grid"/></svg></button>
     <button class="stog" data-tog="ortho" title="正交 (F8)"><svg><use href="#i-ortho"/></svg></button>
@@ -448,6 +765,7 @@
   </div>
 </div>
 
+<div id="dlgBackdrop" hidden></div>
 <div id="dlgs"></div>
 <div id="loading" hidden><div class="lbox"><div class="spin"></div><div id="loadMsg">讀取中…</div></div></div>
 <div id="printArea"></div>

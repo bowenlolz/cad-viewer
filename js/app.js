@@ -228,7 +228,8 @@ export async function renderRecent() {
   const list = await recentList();
   if (!list.length) { el.innerHTML = '<div class="rc-empty">開啟過的圖檔會列在這裡，下次一鍵開啟（不需網路）。</div>'; return; }
   const day = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-  el.innerHTML = list.map(m => `<div class="rc-item" data-key="${esc(m.key)}"><svg><use href="#i-new"/></svg><div class="rc-t"><b>${esc(m.name)}</b><span>${(m.size / 1048576).toFixed(2)} MB · ${day(m.t)}</span></div><button class="rc-x" data-del="${esc(m.key)}" title="從清單移除">×</button></div>`).join('');
+  const fmtSize = (b) => b < 1024 * 100 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(2)} MB`;
+  el.innerHTML = list.map(m => `<div class="rc-item" data-key="${esc(m.key)}"><svg><use href="#i-new"/></svg><div class="rc-t"><b>${esc(m.name)}</b><span>${fmtSize(m.size)} · ${day(m.t)}</span></div><button class="rc-x" data-del="${esc(m.key)}" title="從清單移除">×</button></div>`).join('');
 }
 
 // ---------------------------------------------------------------- 圖檔索引

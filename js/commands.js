@@ -2001,7 +2001,11 @@ function applySettingsUI() {
   const me = A.$('#mobEncSel'); if (me) me.value = settings.encoding;
   A.viewEl.style.background = THEMES[settings.theme].bg;
   A.viewEl.classList.toggle('canvas-light', settings.theme === 'light');
-  for (const b of A.$$('[data-theme]')) b.classList.toggle('on', b.dataset.theme === settings.theme);
+  for (const b of A.$$('[data-theme]')) {
+    const on = b.dataset.theme === settings.theme;
+    b.classList.toggle('on', on);
+    if (b.getAttribute('role') === 'radio') b.setAttribute('aria-checked', String(on));
+  }
 }
 
 // ================================================================ 介面繫結
@@ -2158,7 +2162,14 @@ GPS ±${Math.round(S.gps.acc)} m`, gps: S.gps.acc });
   });
   document.addEventListener('layerschanged', () => { if (layerDlg) layerDlg.refresh(); });
   if (S.touch) A.viewEl.classList.add('touch');
+  let lastMobile = matchMedia('(max-width: 700px)').matches;
+  A.$('#dlgBackdrop')?.addEventListener('click', () => closeTopDialog());
   window.addEventListener('resize', () => {
+    const isMob = matchMedia('(max-width: 700px)').matches;
+    if (isMob !== lastMobile) {
+      lastMobile = isMob;
+      setRibbonMin(isMob ? true : !!A.store.get('ribMin', false), true);
+    }
     if (document.body.classList.contains('rib-pop')) closeMenus();
     updateRibScroll(); updateQuickScroll();
   });
@@ -2251,23 +2262,29 @@ function showPalette(on) {
 
 // ================================================================ 對話方塊
 const dlgStack = [];
+function syncDlgBackdrop() {
+  const bd = A.$('#dlgBackdrop');
+  if (bd) bd.hidden = dlgStack.length === 0;
+}
 function dialog(title, bodyHTML, footHTML = '', opts = {}) {
   const d = document.createElement('div');
   d.className = 'dlg';
+  d.setAttribute('role', 'dialog');
+  d.setAttribute('aria-modal', 'true');
   d.innerHTML = `<div class="dlg-title"><span>${esc(title)}</span><button class="xbtn" data-x title="關閉"><svg><use href="#i-close"/></svg></button></div>
     <div class="dlg-body">${bodyHTML}</div>${footHTML ? `<div class="dlg-foot">${footHTML}</div>` : ''}`;
   A.$('#dlgs').appendChild(d);
-  if (opts.width) d.style.width = `min(${opts.width}px, calc(100vw - 8px))`;
+  if (opts.width) d.style.width = `min(${opts.width}px, calc(100vw - 12px))`;
   const place = () => {
     const r = d.getBoundingClientRect();
     const vr = A.viewEl ? A.viewEl.getBoundingClientRect() : { top: 0, height: innerHeight };
-    d.style.left = Math.max(4, (innerWidth - r.width) / 2) + 'px';
-    const topMin = Math.max(4, vr.top + 8);
+    d.style.left = Math.max(6, (innerWidth - r.width) / 2) + 'px';
+    const topMin = Math.max(6, vr.top + 8);
     const centered = vr.top + (vr.height - r.height) / 2;
-    d.style.top = Math.max(4, Math.min(Math.max(topMin, centered), innerHeight - r.height - 8)) + 'px';
+    d.style.top = Math.max(6, Math.min(Math.max(topMin, centered), innerHeight - r.height - 8)) + 'px';
   };
   place();
-  const close = () => { d.remove(); const i = dlgStack.indexOf(api); if (i >= 0) dlgStack.splice(i, 1); opts.onClose && opts.onClose(); };
+  const close = () => { d.remove(); const i = dlgStack.indexOf(api); if (i >= 0) dlgStack.splice(i, 1); syncDlgBackdrop(); opts.onClose && opts.onClose(); };
   d.querySelector('[data-x]').addEventListener('click', close);
   // 拖曳
   const tb = d.querySelector('.dlg-title');
@@ -2281,6 +2298,7 @@ function dialog(title, bodyHTML, footHTML = '', opts = {}) {
   });
   const api = { el: d, close, place };
   dlgStack.push(api);
+  syncDlgBackdrop();
   return api;
 }
 function closeTopDialog() { const d = dlgStack[dlgStack.length - 1]; if (d) { d.close(); return true; } return false; }
