@@ -159,8 +159,7 @@ def('SAMPLE', ['範例', 'DEMO'], async () => {
       if (!res.ok) throw new Error('找不到範例圖檔（HTTP ' + res.status + '）');
       buf = await res.arrayBuffer();
     }
-    S.file = { name: '道路管線範例_TWD97.dxf', size: buf.byteLength, buf };
-    await loadBuffer(false);
+    if (!await loadBuffer(false, { name: '道路管線範例_TWD97.dxf', size: buf.byteLength, buf })) return;
     msg('範例圖檔為台灣 TWD97 座標，可試試「量長度」「樁號」「點位」「圖塊統計」或切換「白底」背景。');
   } catch (err) {
     msg('無法載入範例圖檔：' + (err?.message || err), 'err');
@@ -473,7 +472,7 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   if (!w) location.href = url;
 }, false);
 def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '1.7.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.7.1'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -558,7 +557,7 @@ def('OLEN', ['OL', '物件長度', 'LENGTHOBJ'], async () => {
   if (picked.length > 1) {
     msg(`總長度 = ${lenText(total)}（${picked.length} 個物件）`, 'res');
     const last = S.markups[S.markups.length - 1];
-    if (last && last.type === 'olen') { last.label = `${last.label}\n合計 ${segLabel(total)}（${picked.length} 個）`; saveMarkups(); drawOverlay(); }
+    if (last && last.type === 'olen') { last.total = total; last.totalCount = picked.length; last.label = `${last.label}\n合計 ${segLabel(total)}（${picked.length} 個）`; saveMarkups(); drawOverlay(); }
   }
 });
 
@@ -1669,9 +1668,11 @@ def('SCALECAL', ['比例校正', 'CAL', 'CALIBRATE'], async (args) => {
   if (d < 1e-12) { msg('兩點重合。', 'err'); return; }
   const cur = d * UNIT_M[S.units];
   const t = await getString(`量到 ${fmtN(cur, 4)} m（未校正）。輸入實際長度（公尺）:`);
-  const real = parseFloat(t);
-  if (!(real > 0)) { msg('長度格式錯誤。', 'err'); return; }
-  S.calib = real / cur;
+  const real = Number(t.trim());
+  if (!Number.isFinite(real) || !(real > 0)) { msg('長度格式錯誤。', 'err'); return; }
+  const factor = real / cur;
+  if (!Number.isFinite(factor) || !(factor > 0)) { msg('比例校正係數無效。', 'err'); return; }
+  S.calib = factor;
   if (Math.abs(S.calib - 1) < 1e-9) S.calib = null;
   saveCalib(); updateCalibChip(); renderPalette();
   msg(S.calib ? `比例已校正：係數 ×${S.calib.toFixed(6)}（所有長度、面積、樁號都會依此換算；座標不變）。再執行比例校正輸入 R 可取消。` : '實際長度與圖面相同，不需要校正。', 'res');
