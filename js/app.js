@@ -164,6 +164,7 @@ export async function loadBuffer(saveRecent = true, f = S.file) {
     const copy = f.buf.slice(0);
     const m = await callWorker({ type: 'open', buf: copy, name: f.name, encoding: settings.encoding }, [copy]);
     if (sequence !== loadSequence || S.file !== previous) return false;
+    if (!m.res || !m.res.ents || (m.res.ents.length === 0 && (m.res.entTotal || 0) === 0)) throw new Error('檔案無法解析或沒有任何圖形，可能已損壞或不是 DWG / DXF' + (previous ? '；目前的圖面保持不變。' : '。'));
     // 解析成功後才切換檔案，避免圖面仍為舊圖、檔名卻指向新圖。
     S.file = f;
     try { setDoc(m.res); } catch (err) { if (S.D !== m.res) S.file = previous; throw err; }
@@ -1670,7 +1671,38 @@ if (S.ios) {
   if (!standalone) $('#iosHint').hidden = false;
 }
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('sw.js').catch(() => { });
+  // 新版下載完成後先等待，畫面提示「有新版本」，按下才切換（整版一起換，不會混用新舊檔案）
+  let reloading = false, updating = false;
+  const showUpdate = (w) => {
+    if (!w || !navigator.serviceWorker.controller) return;
+    let bar = document.getElementById('updBar');
+    if (!bar) {
+      bar = document.createElement('div'); bar.id = 'updBar';
+      bar.innerHTML = '<span>有新版本可以使用</span><button type="button" data-u="go">立即更新</button><button type="button" data-u="later" title="稍後（下次開啟時再提示）">稍後</button>';
+      document.body.appendChild(bar);
+    }
+    bar.hidden = false;
+    bar.onclick = (e) => {
+      const u = e.target.dataset.u; if (!u) return;
+      if (u === 'later') { bar.hidden = true; return; }
+      bar.querySelector('[data-u="go"]').disabled = true;
+      updating = true;
+      w.postMessage({ type: 'SKIP_WAITING' });
+    };
+  };
+  // 只有使用者按「立即更新」才重新載入；第一次安裝接手時不重新整理，避免中斷開檔
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!updating || reloading) return; reloading = true; location.reload(); });
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    if (reg.waiting) showUpdate(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing; if (!w) return;
+      w.addEventListener('statechange', () => { if (w.state === 'installed') showUpdate(reg.waiting || w); });
+    });
+    // 主畫面 App 常駐背景時也會檢查更新
+    const check = () => reg.update().catch(() => { });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+    setInterval(check, 60 * 60 * 1000);
+  }).catch(() => { });
 }
 renderRecent();
 msg('CAD 看圖 已就緒。開啟 DWG / DXF 後直接輸入指令，F1 看說明。');

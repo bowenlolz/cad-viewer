@@ -16,10 +16,12 @@ self.addEventListener('install', (e) => {
     new Request(new URL(path, self.registration.scope), { cache: 'reload' })
   ))));
 });
+// 使用者在畫面上按「立即更新」才切換到新版
+self.addEventListener('message', (e) => { if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k =>
     (k.startsWith(PREFIX) || k === 'cadv-1.7.0') && k !== VERSION && k !== RUNTIME
-  ).map(k => caches.delete(k)))));
+  ).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {
   const req = e.request;
