@@ -147,9 +147,59 @@ function fixDxfLayerState(buf, db, enc) {
 }
 
 // ---------------------------------------------------------------- 主流程
+// 二進位 DXF → 文字 DXF（解析元件只讀文字 DXF）；字串保持原始位元組，後面的中文編碼判斷照常運作
+const BIN_DXF = 'AutoCAD Binary DXF\r\n\x1a\0';
+function isBinaryDxf(buf) {
+  if (buf.byteLength < 24) return false;
+  const h = new Uint8Array(buf, 0, 22);
+  for (let i = 0; i < 22; i++) if (h[i] !== BIN_DXF.charCodeAt(i)) return false;
+  return true;
+}
+function binaryDxfToText(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  let p = 22;
+  // R13 以後群組碼 2 bytes；R12 以前 1 byte（255 表示後面接 2 bytes）
+  const wide = u8[22] === 0 && u8[23] === 0;
+  const out = []; let size = 0, chunk = [];
+  const enc = new TextEncoder();
+  const flush = () => { if (chunk.length) { const b = enc.encode(chunk.join('')); out.push(b); size += b.length; chunk = []; } };
+  const pushBytes = (b) => { flush(); out.push(b); size += b.length; };
+  const kind = (c) => {
+    if (c >= 310 && c <= 319 || c === 1004) return 'bin';
+    if (c >= 290 && c <= 299) return 'bool';
+    if ((c >= 10 && c <= 59) || (c >= 110 && c <= 149) || (c >= 210 && c <= 239) || (c >= 460 && c <= 469) || (c >= 1010 && c <= 1059)) return 'dbl';
+    if ((c >= 60 && c <= 79) || (c >= 170 && c <= 179) || (c >= 270 && c <= 289) || (c >= 370 && c <= 389) || (c >= 400 && c <= 409) || (c >= 1060 && c <= 1070)) return 'i16';
+    if ((c >= 90 && c <= 99) || (c >= 420 && c <= 429) || (c >= 440 && c <= 459) || c === 1071) return 'i32';
+    if (c >= 160 && c <= 169) return 'i64';
+    return 'str';
+  };
+  while (p < u8.length) {
+    let code;
+    if (wide) { code = dv.getInt16(p, true); p += 2; }
+    else { code = u8[p++]; if (code === 255) { code = dv.getInt16(p, true); p += 2; } }
+    const k = kind(code);
+    chunk.push(String(code), '\n');
+    if (k === 'str') {
+      let e = p; while (e < u8.length && u8[e] !== 0) e++;
+      flush(); pushBytes(u8.subarray(p, e)); chunk.push('\n'); p = e + 1;
+      if (code === 0 && e - p === 0) { /* noop */ }
+    } else if (k === 'dbl') { chunk.push(String(dv.getFloat64(p, true)), '\n'); p += 8; }
+    else if (k === 'i16') { chunk.push(String(dv.getInt16(p, true)), '\n'); p += 2; }
+    else if (k === 'i32') { chunk.push(String(dv.getInt32(p, true)), '\n'); p += 4; }
+    else if (k === 'i64') { chunk.push(String(dv.getBigInt64(p, true)), '\n'); p += 8; }
+    else if (k === 'bool') { chunk.push(String(u8[p]), '\n'); p += 1; }
+    else { const n = u8[p++]; let hx = ''; for (let i = 0; i < n; i++) hx += u8[p + i].toString(16).padStart(2, '0').toUpperCase(); chunk.push(hx, '\n'); p += n; }
+    if (chunk.length > 4096) flush();
+  }
+  flush();
+  const res = new Uint8Array(size); let o = 0;
+  for (const b of out) { res.set(b, o); o += b.length; }
+  return res.buffer;
+}
 async function openFile(buf, name, encoding) {
   progress('載入解析元件…');
   const lib = await getLib();
+  if (isBinaryDxf(buf)) { progress('轉換二進位 DXF…'); buf = binaryDxfToText(buf); }
   const head = new Uint8Array(buf, 0, Math.min(6, buf.byteLength));
   const magic = String.fromCharCode(...head);
   const isDwg = /^AC\d{4}/.test(magic) || /\.dwg$/i.test(name);
