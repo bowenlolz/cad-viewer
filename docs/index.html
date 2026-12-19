@@ -105,6 +105,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
   <a class="sub" href="#olen">物件長度</a>
   <a class="sub" href="#plen">沿線長度</a>
   <a href="#points">點位與點位表</a>
+  <a href="#rtk">匯入 RTK 測量點</a>
   <a href="#station">樁號</a>
   <a href="#gps">我的位置（GPS）</a>
   <a href="#mlog">量測紀錄表</a>
@@ -223,6 +224,23 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <li><b>輸入座標定位</b>：輸入 <code>E,N</code>（公尺，例如 <code>203450.5,2654123.2</code>），畫面會跳到該位置，也可以順便加成點位。</li>
 </ul>
 <div class="note warn">經緯度依 TWD97 TM2（中央經線 121°）換算，適用台灣本島；澎湖、金門、馬祖的圖面不適用。</div>
+</section>
+
+<section id="rtk">
+<h2>匯入 RTK 測量點</h2>
+<ol class="steps">
+<li>按 <span class="btn-name">測量點</span>（快速列）或 <span class="btn-name">匯入測量點</span>（常用頁籤），選 RTK 匯出的 CSV / TXT。</li>
+<li>確認預覽：預設欄位順序是 <b>點號, E, N, 高程, 代碼</b>；有標題列會自動辨識。欄位不對可以手動改；E、N 顛倒時會提醒，勾「E / N 對調」即可。下方會顯示有幾點落在這張圖的範圍內。</li>
+<li>按 <span class="btn-name">匯入</span>，圖上顯示每個點的點號與高程，依代碼用不同顏色。</li>
+</ol>
+<figure><img src="img/rtk.jpg" alt="RTK 測量點：依代碼分色，顯示點號與高程，游標停在人孔點上顯示座標與高程" width="1366" height="800" loading="lazy"></figure>
+<ul>
+<li>點測量點（或滑鼠停在上面）顯示點號、代碼、E、N、高程。</li>
+<li>量長度、點位、樁號時會<b>鎖點到測量點</b>，可以直接量兩個測點間的距離。</li>
+<li><span class="btn-name">測量點表</span>：搜尋點號、依代碼勾選顯示、選擇圖上文字（點號＋高程／只點號／只高程…），可複製到 Excel、匯出 CSV，或匯出 DXF（點物件＋點號、高程文字，座標同原圖）。</li>
+<li>測量點會跟著圖檔記住，下次開同一張圖會自動顯示。支援逗號、Tab、空白分隔，Big5 / UTF-8 自動判斷。</li>
+</ul>
+<div class="note">座標要和圖面相同系統（例如都是 TWD97 公尺）。如果圖面單位是 mm，工具會自動換算；點不在圖上時，先確認右下角「單位」是否正確。</div>
 </section>
 
 <section id="station">
@@ -345,6 +363,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <tr><td><code>PLEN</code></td><td>沿線長度</td><td>沿著線量兩點間長度</td></tr>
 <tr><td><code>PT</code></td><td>點位</td><td>標示 P1、P2… 座標</td></tr>
 <tr><td><code>PTLIST</code></td><td>點位表</td><td>Excel / CSV / 地圖 / 座標定位</td></tr>
+<tr><td><code>RTK</code> / <code>RTKLIST</code></td><td>匯入測量點 / 測量點表</td><td>RTK 點號、高程、代碼</td></tr>
 <tr><td><code>STA</code></td><td>樁號</td><td>樁號、左右偏距、跳到樁號</td></tr>
 <tr><td><code>GPS</code></td><td>我的位置</td><td>GPS 定位（TWD97 圖面）</td></tr>
 <tr><td><code>MLOG</code></td><td>量測紀錄表</td><td>所有量測整理成表</td></tr>

@@ -292,6 +292,7 @@ function setDoc(D) {
   S.D = D;
   S.sel.clear(); S.hover = -1;
   S.markups = loadMarkups();
+  loadSurvey();
   S.redo = [];
   S.viewStack = [];
   $('#ttl').innerHTML = `CAD 看圖&nbsp;&nbsp;<b>${esc(D.info.name)}</b>`;
@@ -562,6 +563,8 @@ export function renderTo(c, v, W, H, dpr, opt) {
       drawText(c, tx, v, W, H, dpr, cssColor(tx.c, T));
     }
   }
+  // 4b. 匯入的測量點
+  if (opt.survey !== false && S.survey && S.survey.pts.length) drawSurvey(c, v, W, H, dpr, T, opt.lineScale || 1);
   // 5. 選取
   if (opt.sel && S.sel.size) drawSelection(c, v, W, H, dpr, T);
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -723,6 +726,110 @@ function drawSelection(c, v, W, H, dpr, T) {
   }
 }
 
+// ---------------------------------------------------------------- 測量點（RTK 匯入）
+const SV_DARK = ['#4dabf7', '#ffd43b', '#ff6b6b', '#69db7c', '#da77f2', '#ffa94d', '#38d9a9', '#f783ac', '#a9e34b', '#e599f7'];
+const SV_LIGHT = ['#1864ab', '#b8860b', '#c92a2a', '#2b8a3e', '#862e9c', '#d9480f', '#087f5b', '#a61e4d', '#5c940d', '#9c36b5'];
+export function svColor(code, T) {
+  const sv = S.survey; if (!sv) return '#4dabf7';
+  let i = sv.codes.indexOf(code || '');
+  if (i < 0) i = 0;
+  const light = T.bg === '#ffffff' || T.mono;
+  if (T.mono) return T.mono;
+  return (light ? SV_LIGHT : SV_DARK)[i % 10];
+}
+export const svVisible = (p) => !S.survey.hidden.includes(p.code || '');
+export function svLabelOf(p, mode) {
+  const z = p.z != null && isFinite(p.z) ? `H=${p.z.toFixed(3)}` : '';
+  if (mode === 'id') return [p.id];
+  if (mode === 'z') return z ? [z] : [];
+  if (mode === 'none') return [];
+  if (mode === 'all') return [p.id + (p.code ? '  ' + p.code : ''), z].filter(Boolean);
+  return [p.id, z].filter(Boolean);
+}
+function drawSurvey(c, v, W, H, dpr, T, scale) {
+  const sv = S.survey;
+  const x0 = v.cx - W / 2 / v.s, x1 = v.cx + W / 2 / v.s, y0 = v.cy - H / 2 / v.s, y1 = v.cy + H / 2 / v.s;
+  const vis = [];
+  for (let i = 0; i < sv.pts.length; i++) { const p = sv.pts[i]; if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1 && svVisible(p)) vis.push(i); }
+  if (!vis.length) return;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const r = 4 * scale;
+  c.lineWidth = 1.4 * scale;
+  for (const i of vis) {
+    const p = sv.pts[i];
+    const [x, y] = toScreen(p.x, p.y, v, W, H);
+    c.strokeStyle = svColor(p.code, T);
+    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.moveTo(x - r * 1.8, y); c.lineTo(x + r * 1.8, y); c.moveTo(x, y - r * 1.8); c.lineTo(x, y + r * 1.8); c.stroke();
+  }
+  const mode = settings.svLabel || 'both';
+  if (mode === 'none' || vis.length > 2500) return;
+  // 標籤避開重疊：用格子記錄已佔用的位置
+  const fs = 11 * scale, lh = fs * 1.2;
+  c.font = `${fs}px ${FONT}`; c.textBaseline = 'top'; c.lineJoin = 'round';
+  const cell = 8 * scale, used = new Set();
+  const occupied = (bx, by, bw, bh) => {
+    for (let gx = Math.floor(bx / cell); gx <= Math.floor((bx + bw) / cell); gx++) for (let gy = Math.floor(by / cell); gy <= Math.floor((by + bh) / cell); gy++) if (used.has(gx + ',' + gy)) return true;
+    return false;
+  };
+  const occupy = (bx, by, bw, bh) => { for (let gx = Math.floor(bx / cell); gx <= Math.floor((bx + bw) / cell); gx++) for (let gy = Math.floor(by / cell); gy <= Math.floor((by + bh) / cell); gy++) used.add(gx + ',' + gy); };
+  for (const i of vis) {
+    const p = sv.pts[i];
+    const lines = svLabelOf(p, mode); if (!lines.length) continue;
+    const [x, y] = toScreen(p.x, p.y, v, W, H);
+    const bw = Math.max(...lines.map(l => c.measureText(l).width)), bh = lines.length * lh;
+    const cands = [[x + r + 3, y - bh - 1], [x + r + 3, y + 2], [x - r - 3 - bw, y - bh - 1], [x - r - 3 - bw, y + 2]];
+    const pos = cands.find(([bx, by]) => !occupied(bx, by, bw, bh));
+    if (!pos) continue;
+    occupy(pos[0], pos[1], bw, bh);
+    const col = svColor(p.code, T);
+    lines.forEach((l, k) => {
+      c.strokeStyle = T.bg; c.lineWidth = 3 * scale; c.strokeText(l, pos[0], pos[1] + k * lh);
+      c.fillStyle = col; c.fillText(l, pos[0], pos[1] + k * lh);
+    });
+  }
+  c.textBaseline = 'alphabetic';
+}
+export function svHit(sx, sy, ap = S.touch ? 14 : 7) {
+  const sv = S.survey; if (!sv || !S.D) return -1;
+  let best = -1, bd = ap;
+  for (let i = 0; i < sv.pts.length; i++) {
+    const p = sv.pts[i]; if (!svVisible(p)) continue;
+    const [x, y] = toScreen(p.x, p.y);
+    const d = Math.hypot(x - sx, y - sy);
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+function svKey() { return S.file ? 'sv:' + S.file.name + ':' + S.file.size : null; }
+export function saveSurvey() {
+  const k = svKey(); if (!k) return;
+  if (!S.survey || !S.survey.pts.length) { try { localStorage.removeItem('cadv:' + k); } catch { } return; }
+  const sv = S.survey;
+  store.set(k, { pts: sv.pts.map(p => [p.id, p.E, p.N, p.z ?? null, p.code || '']), hidden: sv.hidden, src: sv.src });
+}
+export function setSurvey(rows, src) {
+  // rows: [{id,E,N,z,code}]，座標為公尺
+  if (!rows || !rows.length) { S.survey = null; return; }
+  const k = UNIT_M[S.units];
+  const codes = [];
+  for (const r of rows) if (!codes.includes(r.code || '')) codes.push(r.code || '');
+  const prevHidden = S.survey?.hidden || [];
+  S.survey = {
+    pts: rows.map(r => ({ ...r, x: r.E / k - S.D.origin[0], y: r.N / k - S.D.origin[1] })),
+    codes, hidden: prevHidden.filter(c => codes.includes(c)), src: src || S.survey?.src || [],
+  };
+}
+export function loadSurvey() {
+  S.survey = null; S.svHover = -1; S.svSel = -1;
+  const k = svKey(); if (!k) return;
+  const d = store.get(k, null);
+  if (!d || !d.pts || !d.pts.length) return;
+  setSurvey(d.pts.map(a => ({ id: a[0], E: a[1], N: a[2], z: a[3], code: a[4] })), d.src);
+  S.survey.hidden = d.hidden || [];
+}
+// 圖面單位改變時重算測量點位置
+export function refreshSurveyUnits() { if (S.survey) { const h = S.survey.hidden; setSurvey(S.survey.pts.map(({ id, E, N, z, code }) => ({ id, E, N, z, code }))); S.survey.hidden = h; requestRender(); } }
+
 // ---------------------------------------------------------------- 覆蓋層（游標、鎖點、標註）
 export function drawOverlay() {
   const { W, H, dpr } = S;
@@ -748,6 +855,19 @@ export function drawOverlay() {
     c.setLineDash([]);
   }
   if (S.gps && S.D) drawGps(c);
+  if (S.survey && S.D) for (const [i, strong] of [[S.svSel, true], [S.svHover, false]]) {
+    const p = S.survey.pts[i]; if (!p || (!strong && i === S.svSel)) continue;
+    const [x, y] = toScreen(p.x, p.y);
+    c.strokeStyle = T.sel; c.lineWidth = strong ? 3 : 2;
+    c.beginPath(); c.arc(x, y, strong ? 10 : 8, 0, Math.PI * 2); c.stroke();
+    const lines = [`測點 ${p.id}${p.code ? '　' + p.code : ''}`, `E ${fmtE(p.E)}　N ${fmtE(p.N)}`];
+    if (p.z != null && isFinite(p.z)) lines.push(`H = ${p.z.toFixed(3)}`);
+    c.font = `12px ${FONT}`;
+    const bw = Math.max(...lines.map(l => c.measureText(l).width)) + 14, bh = lines.length * 17 + 8;
+    const bx = Math.min(W - bw - 4, x + 14), by = Math.max(4, y - bh - 10);
+    c.fillStyle = 'rgba(48,56,68,.96)'; c.fillRect(bx, by, bw, bh); c.strokeStyle = '#6c7a92'; c.lineWidth = 1; c.strokeRect(bx + .5, by + .5, bw - 1, bh - 1);
+    c.fillStyle = '#fff'; c.textBaseline = 'top'; lines.forEach((l, k) => c.fillText(l, bx + 7, by + 5 + k * 17)); c.textBaseline = 'alphabetic';
+  }
   drawUCS(c, H, T);
   const tip = $('#snaptip');
   if (S.mouse && !S.touch) {
@@ -1120,6 +1240,10 @@ export function findSnap(sx, sy) {
       }
     }
     if (M.ins) for (const ti of tile.texts) { const t = D.texts[ti]; if (!layerHidden(t.l)) consider('ins', t.x, t.y, 0.1); }
+  }
+  if (M.nod && S.survey) for (const p of S.survey.pts) {
+    if (Math.abs(p.x - x) > tol || Math.abs(p.y - y) > tol || !svVisible(p)) continue;
+    consider('nod', p.x, p.y, -0.1);
   }
   if (M.int && segs.length > 1 && segs.length < 600) {
     for (let a = 0; a < segs.length; a += 4) for (let b = a + 4; b < segs.length; b += 4) {

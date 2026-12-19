@@ -76,6 +76,7 @@
     <symbol id="i-sta" viewBox="0 0 16 16"><path d="M1 13.5C5 13.5 7 3 15 3" fill="none" stroke="#f5c542" stroke-width="1.8"/><path d="M5.2 9.6l2 2M9.4 5.2l1.4 2.2" stroke="#e8343a" stroke-width="1.6"/><text x="12" y="15" font-size="6" font-family="Arial" font-weight="700" text-anchor="middle" fill="#2fb2ef">K+</text></symbol>
     <symbol id="i-gps" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="#2f80ed" stroke-width="1.6"/><circle cx="8" cy="8" r="2.4" fill="#2f80ed"/><path d="M8 0.5v2.6M8 12.9v2.6M0.5 8h2.6M12.9 8h2.6" stroke="#2f80ed" stroke-width="1.6"/></symbol>
     <symbol id="i-mlog" viewBox="0 0 16 16"><rect x="1.5" y="2" width="13" height="12" fill="#fff" stroke="#556"/><path d="M1.5 5.5h13M1.5 8.5h13M1.5 11.5h13M6 2v12" stroke="#9aa"/><path d="M8 13.2 13.8 7.4" stroke="#e8343a" stroke-width="1.6"/></symbol>
+    <symbol id="i-rtk" viewBox="0 0 16 16"><path d="M8 1.5 4 15M8 1.5l4 13.5M8 1.5v13" stroke="#8a95a3" stroke-width="1.2" fill="none"/><rect x="5" y="0.6" width="6" height="2.6" rx=".6" fill="#ffd43b" stroke="#7a5c00" stroke-width=".6"/><circle cx="13" cy="11" r="2.4" fill="none" stroke="#4dabf7" stroke-width="1.3"/><path d="M10.2 11h5.6M13 8.2v5.6" stroke="#4dabf7" stroke-width="1"/></symbol>
   </defs>
 </svg>
 <div id="app">
@@ -128,6 +129,8 @@
         <button class="rb lg" data-cmd="PLEN"><svg><use href="#i-plen"/></svg><span>沿線長度</span></button>
         <button class="rb lg" data-cmd="PT"><svg><use href="#i-pt"/></svg><span>點位</span></button>
         <button class="rb lg" data-cmd="PTLIST"><svg><use href="#i-ptlist"/></svg><span>點位表</span></button>
+        <button class="rb lg" data-cmd="RTK"><svg><use href="#i-rtk"/></svg><span>匯入測量點</span></button>
+        <button class="rb lg" data-cmd="RTKLIST"><svg><use href="#i-ptlist"/></svg><span>測量點表</span></button>
         <button class="rb lg" data-cmd="STA"><svg><use href="#i-sta"/></svg><span>樁號</span></button>
         <button class="rb lg" data-cmd="GPS"><svg><use href="#i-gps"/></svg><span>我的位置</span></button>
         <button class="rb lg" data-cmd="MLOG"><svg><use href="#i-mlog"/></svg><span>量測紀錄表</span></button>
@@ -264,6 +267,7 @@
         <button data-cmd="PLEN" title="沿線長度 (PLEN)"><svg><use href="#i-plen"/></svg><span>沿線</span></button>
         <button data-cmd="PT" title="點位 (PT)"><svg><use href="#i-pt"/></svg><span>點位</span></button>
         <button data-cmd="PTLIST" title="點位表 (PTLIST)"><svg><use href="#i-ptlist"/></svg><span>點位表</span></button>
+        <button data-cmd="RTK" title="匯入 RTK 測量點 (RTK)"><svg><use href="#i-rtk"/></svg><span>測量點</span></button>
         <button data-cmd="STA" title="樁號 (STA)"><svg><use href="#i-sta"/></svg><span>樁號</span></button>
         <button data-cmd="GPS" title="我的位置 (GPS)"><svg><use href="#i-gps"/></svg><span>我的位置</span></button>
         <button data-cmd="MLOG" title="量測紀錄表 (MLOG)"><svg><use href="#i-mlog"/></svg><span>紀錄表</span></button>

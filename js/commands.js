@@ -6,6 +6,7 @@ import {
   pickEnt, entsInRect, entVisible, findSnap, updateSelectionUI, refreshLayerUI, setLayer, renderPalette, typeName, entRows,
   esc, setPendingProbe, layerRowHTML, bulgeArc, showStart,
   toM, fmtE, tm2ToLatLon, isTWD97, pickPrimOfEnt, latLonToTM2, recentOpen, recentDelete, renderRecent,
+  svHit, saveSurvey, setSurvey, refreshSurveyUnits, svColor, svVisible,
 } from './app.js';
 
 const CANCEL = Symbol('cancel');
@@ -333,7 +334,7 @@ def('UNITS', ['UN'], async () => {
   const r = await getPoint(`圖面單位 [公釐(MM)/公分(CM)/公尺(M)/英吋(IN)/英尺(FT)] <${S.units.toUpperCase()}>:`, { keywords: ['MM', 'CM', 'M', 'IN', 'FT'] });
   if (r && r.kw) { setUnits(r.kw.toLowerCase()); }
 });
-function setUnits(u) { if (!UNIT_M[u]) return; S.units = u; A.$('#unitSel').value = u; msg(`圖面單位設為 ${u}（只影響量測換算）。`); renderPalette(); }
+function setUnits(u) { if (!UNIT_M[u]) return; S.units = u; A.$('#unitSel').value = u; refreshSurveyUnits(); msg(`圖面單位設為 ${u}（只影響量測換算）。`); renderPalette(); }
 
 // ---------------------------------------------------------------- 圖層
 def('LAYER', ['LA', 'LAYERS', 'CLAYER'], async () => layerDialog());
@@ -466,7 +467,7 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   if (!w) location.href = url;
 }, false);
 def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '1.3.2'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.4.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -948,6 +949,191 @@ function measureLogDialog() {
   d.el.querySelector('[data-ok]').onclick = d.close;
 }
 
+
+// ================================================================ 匯入 RTK 測量點
+function decodeText(buf) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf).replace(/^\uFEFF/, ''); }
+  catch { try { return new TextDecoder('big5').decode(buf); } catch { return new TextDecoder('utf-8').decode(buf); } }
+}
+function splitRows(text) {
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^(#|\/\/)/.test(l));
+  const sample = lines.slice(0, 20).join('\n');
+  const cnt = (re) => (sample.match(re) || []).length;
+  const delim = cnt(/\t/g) >= lines.slice(0, 20).length ? '\t' : cnt(/,/g) >= lines.slice(0, 20).length ? ',' : cnt(/;/g) >= lines.slice(0, 20).length ? ';' : 'ws';
+  const rows = lines.map(l => (delim === 'ws' ? l.split(/\s+/) : l.split(delim)).map(v => v.trim().replace(/^"(.*)"$/, '$1')));
+  return { rows, delim };
+}
+const isNum = (v) => v !== '' && v != null && isFinite(+v);
+function guessMap(rows) {
+  // 預設：點號, E, N, 高程, 代碼
+  const map = { id: 0, E: 1, N: 2, z: 3, code: 4 };
+  let header = false;
+  const h = rows[0] || [];
+  if (h.length >= 3 && !isNum(h[1]) && !isNum(h[2])) {
+    header = true;
+    const find = (re) => h.findIndex(c => re.test(String(c).trim()));
+    const m = { id: find(/^(點號|點名|點位|pt|point|id|name|no\.?|編號)$/i), E: find(/^(e|x|東|東距|easting|y座標)$/i), N: find(/^(n|y|北|北距|northing|x座標)$/i), z: find(/^(z|h|高程|標高|elev|elevation|height)$/i), code: find(/^(code|代碼|編碼|描述|desc|說明|備註)$/i) };
+    for (const k of Object.keys(m)) if (m[k] >= 0) map[k] = m[k];
+  }
+  const ncol = Math.max(...rows.slice(header ? 1 : 0, 30).map(r => r.length), 0);
+  if (map.z >= ncol) map.z = -1;
+  if (map.code >= ncol) map.code = -1;
+  // 第 4 欄若不是數字，可能是代碼而非高程
+  const body = rows.slice(header ? 1 : 0, 30);
+  if (map.z >= 0 && body.length && body.filter(r => isNum(r[map.z])).length < body.length / 2) { if (map.code < 0) map.code = map.z; map.z = -1; }
+  return { map, header };
+}
+function buildRows(rows, map, header, swap) {
+  const out = [], bad = [];
+  rows.slice(header ? 1 : 0).forEach((r, i) => {
+    let E = +r[map.E], N = +r[map.N];
+    if (swap) [E, N] = [N, E];
+    if (!isNum(r[map.E]) || !isNum(r[map.N])) { bad.push(i + 1 + (header ? 1 : 0)); return; }
+    out.push({ id: map.id >= 0 ? String(r[map.id] ?? '') : String(out.length + 1), E, N, z: map.z >= 0 && isNum(r[map.z]) ? +r[map.z] : null, code: map.code >= 0 ? String(r[map.code] ?? '').trim() : '' });
+  });
+  return { out, bad };
+}
+def('RTK', ['測量點', '匯入測量點', 'SURVEY', 'IMPORTPTS'], async () => rtkImportDialog());
+def('RTKLIST', ['測量點表', 'SVLIST'], async () => surveyTableDialog());
+function rtkImportDialog() {
+  let parsed = null, map = null, header = false, swap = false, fileName = '';
+  const cols = ['id', 'E', 'N', 'z', 'code'], names = { id: '點號', E: 'E（東距）', N: 'N（北距）', z: '高程', code: '代碼' };
+  const d = dialog('匯入 RTK 測量點', `
+    <p style="margin:0 0 8px">支援 CSV / TXT（逗號、Tab、空白分隔）。預設欄位順序：<b>點號, E, N, 高程, 代碼</b>，座標單位為公尺（TWD97）。</p>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn" id="rtkPick">選擇檔案…</button><span id="rtkName" class="muted">尚未選擇</span></div>
+    <input type="file" id="rtkFile" accept=".csv,.txt,.dat,.pts,.xyz" hidden>
+    <div id="rtkMap" style="margin-top:10px"></div>
+    <div id="rtkPrev" style="margin-top:8px"></div>
+    <div id="rtkInfo" class="small" style="margin-top:6px"></div>`,
+    `<span class="left"><label class="row" style="margin:0"><input type="radio" name="rtkMode" value="replace" checked> 取代現有測量點</label><label class="row" style="margin:0"><input type="radio" name="rtkMode" value="append"> 加入</label></span><button class="btn" data-cancel>取消</button><button class="btn" data-go disabled>匯入</button>`, { width: 720 });
+  const fi = d.el.querySelector('#rtkFile');
+  if (S.ios) fi.removeAttribute('accept');
+  d.el.querySelector('#rtkPick').onclick = () => fi.click();
+  d.el.querySelector('[data-cancel]').onclick = d.close;
+  const render = () => {
+    if (!parsed) return;
+    const ncol = Math.max(...parsed.rows.slice(0, 50).map(r => r.length));
+    const opt = (k) => `<select data-k="${k}">${k === 'z' || k === 'code' || k === 'id' ? `<option value="-1"${map[k] < 0 ? ' selected' : ''}>（無）</option>` : ''}${Array.from({ length: ncol }, (_, i) => `<option value="${i}"${map[k] === i ? ' selected' : ''}>第 ${i + 1} 欄</option>`).join('')}</select>`;
+    d.el.querySelector('#rtkMap').innerHTML = `<div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center">${cols.map(k => `<label class="row" style="margin:0">${names[k]} ${opt(k)}</label>`).join('')}
+      <label class="row" style="margin:0"><input type="checkbox" id="rtkHead" ${header ? 'checked' : ''}> 第一列是標題</label>
+      <label class="row" style="margin:0"><input type="checkbox" id="rtkSwap" ${swap ? 'checked' : ''}> E / N 對調</label></div>`;
+    const { out, bad } = buildRows(parsed.rows, map, header, swap);
+    const prev = out.slice(0, 8);
+    d.el.querySelector('#rtkPrev').innerHTML = `<div class="tablebox" style="max-height:30vh"><table class="ltab"><tr><th>點號</th><th>E</th><th>N</th><th>高程</th><th>代碼</th></tr>${prev.map(p => `<tr><td>${esc(p.id)}</td><td class="num">${fmtE(p.E)}</td><td class="num">${fmtE(p.N)}</td><td class="num">${p.z != null ? p.z.toFixed(3) : ''}</td><td>${esc(p.code)}</td></tr>`).join('')}</table></div>`;
+    // 檢查：TWD97 範圍、是否落在圖面內
+    const tw = out.filter(p => isTWD97(p.E, p.N)).length, twSwap = out.filter(p => isTWD97(p.N, p.E)).length;
+    const k = UNIT_M[S.units], e = S.D.ext, pad = Math.max(e[2] - e[0], e[3] - e[1]) * 0.25;
+    const inside = out.filter(p => { const x = p.E / k - S.D.origin[0], y = p.N / k - S.D.origin[1]; return x >= e[0] - pad && x <= e[2] + pad && y >= e[1] - pad && y <= e[3] + pad; }).length;
+    const notes = [`共 <b>${out.length}</b> 點${bad.length ? `，略過 ${bad.length} 列無法讀取的資料（第 ${bad.slice(0, 5).join('、')}${bad.length > 5 ? '…' : ''} 列）` : ''}。`];
+    if (out.length && twSwap > tw && twSwap > out.length / 2) notes.push('<span style="color:#ffb454">⚠ 看起來 E、N 欄位顛倒了，請勾選「E / N 對調」。</span>');
+    if (out.length) notes.push(inside >= out.length * 0.5 ? `<span style="color:#69db7c">✓ ${inside} 點落在這張圖的範圍內。</span>` : `<span style="color:#ffb454">⚠ 只有 ${inside} 點落在圖面範圍內，請確認 E / N 欄位與圖面單位（目前 ${S.units}）。</span>`);
+    d.el.querySelector('#rtkInfo').innerHTML = notes.join('<br>');
+    d.el.querySelector('[data-go]').disabled = !out.length;
+  };
+  d.el.querySelector('#rtkMap').addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset.k) map[t.dataset.k] = +t.value;
+    else if (t.id === 'rtkHead') header = t.checked;
+    else if (t.id === 'rtkSwap') swap = t.checked;
+    render();
+  });
+  fi.addEventListener('change', async () => {
+    const f = fi.files[0]; fi.value = ''; if (!f) return;
+    fileName = f.name;
+    d.el.querySelector('#rtkName').textContent = `${f.name}（${(f.size / 1024).toFixed(1)} KB）`;
+    parsed = splitRows(decodeText(await f.arrayBuffer()));
+    ({ map, header } = guessMap(parsed.rows));
+    swap = false;
+    render();
+    d.place();
+  });
+  d.el.querySelector('[data-go]').onclick = () => {
+    const { out } = buildRows(parsed.rows, map, header, swap);
+    const append = d.el.querySelector('[name=rtkMode]:checked').value === 'append';
+    const prev = append && S.survey ? S.survey.pts.map(({ id, E, N, z, code }) => ({ id, E, N, z, code })) : [];
+    setSurvey(prev.concat(out), append && S.survey ? [...S.survey.src, fileName] : [fileName]);
+    saveSurvey(); requestRender(); d.close();
+    msg(`已匯入 ${out.length} 個測量點（${fileName}）${append ? `，目前共 ${S.survey.pts.length} 點` : ''}。點一下測量點可看點號、座標、高程；按「測量點表」可搜尋與匯出。`, 'res');
+    const pts = S.survey.pts; const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+    const b = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    const m = Math.max(b[2] - b[0], b[3] - b[1], 20 / UNIT_M[S.units]) * 0.08;
+    zoomTo([b[0] - m, b[1] - m, b[2] + m, b[3] + m]);
+  };
+  fi.click();
+}
+function surveyTableDialog() {
+  const sv = S.survey;
+  if (!sv || !sv.pts.length) { msg('目前沒有測量點，請先「匯入測量點」。', 'err'); rtkImportDialog(); return; }
+  let q = '';
+  const labelOpts = [['both', '點號＋高程'], ['id', '只顯示點號'], ['z', '只顯示高程'], ['all', '點號＋代碼＋高程'], ['none', '不顯示文字']];
+  const d = dialog(`測量點表 — ${sv.pts.length} 點`, `
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+      <input type="search" id="svQ" placeholder="搜尋點號或代碼" style="flex:1;min-width:140px">
+      <label class="row" style="margin:0">圖上文字 <select id="svLab">${labelOpts.map(([v, t]) => `<option value="${v}"${(settings.svLabel || 'both') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+    </div>
+    <div id="svCodes" style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-bottom:8px"></div>
+    <div class="tablebox" style="max-height:46vh"><table class="ltab" id="svTab"></table></div>
+    <div class="small muted" style="margin-top:6px">來源：${esc(sv.src.join('、'))}　點一列可縮放到該點。</div>`,
+    `<span class="left"><button class="btn" data-a="copy">複製表格</button><button class="btn" data-a="csv">匯出 CSV</button><button class="btn" data-a="dxf">匯出 DXF</button><button class="btn" data-a="clear">清除測量點</button></span><button class="btn" data-ok>關閉</button>`, { width: 760 });
+  const T = theme();
+  const codesEl = d.el.querySelector('#svCodes'), tab = d.el.querySelector('#svTab');
+  const drawCodes = () => {
+    if (sv.codes.length <= 1 && !sv.codes[0]) { codesEl.innerHTML = ''; return; }
+    codesEl.innerHTML = '<span class="muted">代碼：</span>' + sv.codes.map(c => { const n = sv.pts.filter(p => (p.code || '') === c).length; return `<label class="row" style="margin:0"><input type="checkbox" data-code="${esc(c)}" ${sv.hidden.includes(c) ? '' : 'checked'}><i class="sw" style="background:${svColor(c, THEMES.dark)}"></i>${esc(c || '（無代碼）')} <span class="muted">${n}</span></label>`; }).join('');
+  };
+  const list = () => sv.pts.map((p, i) => i).filter(i => { const p = sv.pts[i]; return !q || String(p.id).toLowerCase().includes(q) || (p.code || '').toLowerCase().includes(q); });
+  const draw = () => {
+    const idx = list();
+    tab.innerHTML = `<tr><th>點號</th><th>E (m)</th><th>N (m)</th><th>高程</th><th>代碼</th></tr>` + idx.slice(0, 1000).map(i => { const p = sv.pts[i]; return `<tr class="click${svVisible(p) ? '' : ' dim'}" data-i="${i}"><td><b>${esc(p.id)}</b></td><td class="num">${fmtE(p.E)}</td><td class="num">${fmtE(p.N)}</td><td class="num">${p.z != null && isFinite(p.z) ? p.z.toFixed(3) : ''}</td><td>${esc(p.code)}</td></tr>`; }).join('') + (idx.length > 1000 ? `<tr><td colspan="5" class="muted">…共 ${idx.length} 筆，只列出前 1000 筆，請用搜尋縮小範圍。</td></tr>` : '');
+  };
+  drawCodes(); draw(); void T;
+  d.el.querySelector('#svQ').addEventListener('input', (e) => { q = e.target.value.trim().toLowerCase(); draw(); });
+  d.el.querySelector('#svLab').addEventListener('change', (e) => { settings.svLabel = e.target.value; saveSettings(); requestRender(); });
+  codesEl.addEventListener('change', (e) => {
+    const c = e.target.dataset.code; if (c === undefined) return;
+    sv.hidden = e.target.checked ? sv.hidden.filter(x => x !== c) : [...sv.hidden, c];
+    saveSurvey(); requestRender(); draw();
+  });
+  tab.addEventListener('click', (e) => {
+    const r = e.target.closest('[data-i]'); if (!r) return;
+    const p = sv.pts[+r.dataset.i]; const rr = 15 / UNIT_M[S.units];
+    zoomTo([p.x - rr, p.y - rr, p.x + rr, p.y + rr]);
+    S.svSel = +r.dataset.i; drawOverlay();
+    for (const x of tab.querySelectorAll('tr.sel')) x.classList.remove('sel'); r.classList.add('sel');
+  });
+  const rows = () => list().map(i => { const p = sv.pts[i]; return [p.id, p.E.toFixed(3), p.N.toFixed(3), p.z != null && isFinite(p.z) ? p.z.toFixed(3) : '', p.code || '']; });
+  const head = ['點號', 'E', 'N', '高程', '代碼'];
+  const base = () => S.file.name.replace(/\.(dwg|dxf)$/i, '');
+  d.el.querySelector('.dlg-foot').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+    if (a === 'copy') copyText([head.join('\t'), ...rows().map(r => r.join('\t'))].join('\n'));
+    else if (a === 'csv') download(new Blob(['\uFEFF' + [head.join(','), ...rows().map(r => r.map(v => /[,"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v).join(','))].join('\r\n')], { type: 'text/csv' }), base() + '_測量點.csv');
+    else if (a === 'dxf') { download(new Blob([surveyDXF()], { type: 'application/dxf' }), base() + '_測量點.dxf'); msg('已匯出測量點 DXF（點物件＋點號、高程文字，座標同原圖）。', 'res'); }
+    else if (a === 'clear') { S.survey = null; S.svSel = S.svHover = -1; saveSurvey(); requestRender(); d.close(); msg('已清除測量點。'); }
+  });
+  d.el.querySelector('[data-ok]').onclick = d.close;
+}
+function surveyDXF() {
+  const out = []; const g = (c, v) => out.push(String(c), String(v));
+  const uni = (s) => [...String(s)].map(ch => { const c = ch.codePointAt(0); return c < 128 ? ch : c <= 0xffff ? '\\U+' + c.toString(16).toUpperCase().padStart(4, '0') : '?'; }).join('');
+  const k = UNIT_M[S.units];
+  const N = (v) => (Math.round(v * 1e6) / 1e6).toString();
+  const h = 0.25 / k; // 字高約 0.25 m
+  g(0, 'SECTION'); g(2, 'HEADER'); g(9, '$ACADVER'); g(1, 'AC1009'); g(0, 'ENDSEC');
+  g(0, 'SECTION'); g(2, 'TABLES'); g(0, 'TABLE'); g(2, 'LAYER'); g(70, 3);
+  for (const [n, c] of [['SURVEY_PT', 4], ['SURVEY_NO', 7], ['SURVEY_H', 3]]) { g(0, 'LAYER'); g(2, n); g(70, 0); g(62, c); g(6, 'CONTINUOUS'); }
+  g(0, 'ENDTAB'); g(0, 'ENDSEC');
+  g(0, 'SECTION'); g(2, 'ENTITIES');
+  for (const p of S.survey.pts) {
+    const x = p.E / k, y = p.N / k, z = p.z != null && isFinite(p.z) ? p.z / k : 0;
+    g(0, 'POINT'); g(8, 'SURVEY_PT'); g(10, N(x)); g(20, N(y)); g(30, N(z));
+    g(0, 'TEXT'); g(8, 'SURVEY_NO'); g(10, N(x + h * 0.6)); g(20, N(y + h * 0.3)); g(30, 0); g(40, N(h)); g(1, uni(p.id + (p.code ? ' ' + p.code : '')));
+    if (p.z != null && isFinite(p.z)) { g(0, 'TEXT'); g(8, 'SURVEY_H'); g(10, N(x + h * 0.6)); g(20, N(y - h * 1.2)); g(30, 0); g(40, N(h)); g(1, p.z.toFixed(3)); }
+  }
+  g(0, 'ENDSEC'); g(0, 'EOF');
+  return out.join('\r\n') + '\r\n';
+}
+
 // ---- 動作列（完成 / 復原 / 取消），觸控時沒有 Enter 鍵
 function updateActBar() {
   const bar = A.$('#actbar'); if (!bar) return;
@@ -1073,7 +1259,9 @@ function bindPointer() {
     }
     if (pending && pending.kind === 'point') S.snap = findSnap(sx, sy); else S.snap = null;
     const wantHover = S.D && !down && !S.touch && !S.panMode && (!pending || pending.kind === 'select');
-    S.hover = wantHover ? pickEnt(sx, sy) : -1;
+    const svh = (S.survey && !down && !S.touch && !pending) ? svHit(sx, sy) : -1;
+    S.svHover = svh;
+    S.hover = wantHover && svh < 0 ? pickEnt(sx, sy) : -1;
     drawOverlay();
     updateCoords();
   });
@@ -1159,6 +1347,15 @@ function onClick(sx, sy, e, touch) {
   }
   if (pending) return;
   if (S.panMode) return;
+  // 點到測量點：顯示點號、座標、高程
+  const svi = svHit(sx, sy);
+  if (svi >= 0) {
+    const p = S.survey.pts[svi];
+    S.svSel = svi; S.sel.clear(); updateSelectionUI(); drawOverlay();
+    msg(`測點 ${p.id}${p.code ? '（' + p.code + '）' : ''}　E = ${fmtE(p.E)}　N = ${fmtE(p.N)}${p.z != null && isFinite(p.z) ? '　H = ' + p.z.toFixed(3) : ''}`, 'res');
+    return;
+  }
+  if (S.svSel >= 0) { S.svSel = -1; drawOverlay(); }
   // 一般選取（先選後執行）
   const ent = pickEnt(sx, sy);
   if (ent >= 0) {
@@ -1421,6 +1618,7 @@ function setRibbonMin(on, init) {
   setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
 }
 function closeDoc() {
+  S.survey = null; S.svSel = S.svHover = -1;
   gpsStop(true);
   S.D = null; S.file = null; S.sel.clear(); S.markups = []; S.hover = -1;
   A.$('#docTab').hidden = true;
@@ -1438,6 +1636,7 @@ function closeDoc() {
 const CMD_DESC = {
   OPEN: '開啟圖檔', SAMPLE: '載入範例圖檔（道路管線 TWD97）', ZOOM: '縮放（E 實際範圍 / W 視窗 / P 前一個）', PAN: '即時平移', REGEN: '重生', THEME: '背景顏色',
   MEA: '量長度（連續點選，顯示各段與合計）', OLEN: '物件長度（點選線、聚合線、弧，可累加）', PLEN: '沿線長度（沿著管線量兩點間長度）', PT: '點位（標示 P1、P2… 座標）', PTLIST: '點位表（複製到 Excel、CSV、定位）', GOTO: '輸入座標定位',
+  RTK: '匯入 RTK 測量點（CSV / TXT：點號, E, N, 高程, 代碼）', RTKLIST: '測量點表（搜尋、代碼篩選、匯出 CSV / DXF）',
   STA: '樁號查詢（中心線樁號、左右偏距、跳到樁號）', GPS: '我的位置（GPS 定位，TWD97 圖面）', MLOG: '量測紀錄表（複製 Excel / CSV）',
   DIST: '量距離', AREA: '量面積', ID: '點位座標', LIST: '列示物件資料', TLEN: '長度 / 面積統計', BCOUNT: '圖塊數量統計', FIND: '尋找文字',
   PROPERTIES: '特性選項板', UNITS: '圖面單位', LAYER: '圖層性質管理員', LAYOFF: '關閉物件的圖層', LAYISO: '隔離圖層', LAYUNISO: '取消隔離',
@@ -1730,6 +1929,7 @@ function optionsDialog() {
 function helpDialog() {
   const rows = [
     ['OPEN', 'Ctrl+O', '開啟 DWG / DXF'], ['Z / ZOOM', 'Z E、Z W、Z P', '實際範圍 / 視窗 / 前一個'], ['P / PAN', '中鍵拖曳', '即時平移'],
+    ['RTK', '', '匯入 RTK 測量點'], ['RTKLIST', '', '測量點表'],
     ['STA', '', '樁號查詢 / 跳樁號'], ['GPS', '', '我的位置'], ['MLOG', '', '量測紀錄表'],
     ['MEA', '', '量長度（各段＋合計）'], ['OLEN', '', '物件長度（可累加）'], ['PLEN', '', '沿線長度'], ['PT', '', '點位 P1、P2…'], ['PTLIST', '', '點位表 / 定位座標'],
     ['DI / DIST', '', '量距離（M 多點累計）'], ['AA / AREA', '', '量面積，O 點選封閉物件'], ['ID', '', '點位座標'], ['LI / LIST', '', '列示物件資料'],
@@ -1751,6 +1951,7 @@ function helpDialog() {
     <b>物件長度 OLEN</b>：點選管線、聚合線、弧、圓，直接得到整條長度，可連續點選累加。<br>
     <b>沿線長度 PLEN</b>：先點一條線，再點起點、終點（例如兩個人孔），量沿著線（含彎曲段）的長度，而不是直線距離。<br>
     <b>點位 PT</b>：連續點選，依序標示 P1、P2…，顯示 E / N 座標（公尺）；TWD97 圖面另外換算經緯度。<br>
+    <b>匯入測量點 RTK</b>：匯入 RTK 匯出的 CSV / TXT（預設欄位：點號, E, N, 高程, 代碼），圖上顯示點號與高程，依代碼分色；點測量點看座標與高程，量測時可鎖點到測量點。「測量點表」可搜尋、依代碼篩選、匯出 CSV / DXF。<br>
     <b>樁號 STA</b>：點選中心線並輸入起點樁號，之後點任何位置顯示「0K+123.45　左 3.20 m」；輸入 G 可跳到指定樁號，R 反向，N 重選中心線。<br>
     <b>我的位置 GPS</b>：TWD97 圖面可用手機定位顯示目前位置（精度依手機約 3～10 m），可「記成點位」；需用 https 網址開啟。<br>
     <b>量測紀錄表 MLOG</b>：所有量測（長度、面積、樁號）整理成表，可複製到 Excel、匯出 CSV。<br>
