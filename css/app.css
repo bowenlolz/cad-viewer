@@ -502,3 +502,8 @@ body.rib-min #gpschip { top: 96px; }
 #updBar button { border: 0; border-radius: 999px; padding: 5px 12px; font: inherit; cursor: pointer; background: rgba(255,255,255,.12); color: inherit; }
 #updBar button[data-u="go"] { background: #0696d7; color: #fff; font-weight: 600; }
 #updBar button:disabled { opacity: .6; }
+
+/* 手機：新版本提示放在頂端功能區下方，不擋住畫面中間與下方的內容 */
+@media (max-width: 700px) {
+  #updBar { bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 106px); font-size: 12.5px; }
+}
