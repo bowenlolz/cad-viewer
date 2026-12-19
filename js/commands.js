@@ -385,7 +385,7 @@ def('SELECTALL', ['AI_SELALL'], async () => {
 def('DESELECT', [], async () => { S.sel.clear(); updateSelectionUI(); }, false);
 
 // ---------------------------------------------------------------- 標註
-def('RL', ['REDLINE', 'MKL'], async () => {
+def('RL', ['REDLINE', 'MKL', 'L', 'LINE', 'PL', 'PLINE'], async () => {
   const pts = [];
   const p0 = await getPoint('指定紅線起點:');
   if (!p0) return;
@@ -472,7 +472,7 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   if (!w) location.href = url;
 }, false);
 def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '1.7.1'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.7.2'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -2491,7 +2491,36 @@ function optionsDialog() {
       <label class="row">文字大小微調 <input type="number" id="opText" min="0.5" max="2" step="0.05" value="${settings.textScale}" style="width:64px"> 倍</label>
       <label class="row"><input type="checkbox" id="opWheel" ${settings.wheelInvert ? 'checked' : ''}> 反轉滾輪縮放方向</label>
       <label class="row"><input type="checkbox" id="opContrast" ${settings.autoContrast ? 'checked' : ''}> 自動調整圖元對比（白底加深黃／淺色、深底提亮深藍）</label>
+    </fieldset>
+    <fieldset><legend>本機資料（標註、點位、視圖、出圖清單）</legend>
+      <div id="opStore" class="small"></div>
+      <button class="btn" type="button" id="opClean" style="margin-top:6px">清除其他圖檔的資料</button>
+      <div class="small muted" style="margin-top:4px">只清除「目前開啟的圖檔」以外的標註、測量點、校正、視圖與出圖清單；最近使用的圖檔清單不受影響。</div>
     </fieldset>`, `<button class="btn" data-ok>確定</button>`, { width: 440 });
+  const PFX = /^cadv:(mk|sv|cal|views|pub):(.*)$/;
+  const cur = S.file ? S.file.name + ':' + S.file.size : null;
+  const scan = () => {
+    const files = new Map(); let bytes = 0;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i), m = k && k.match(PFX); if (!m) continue;
+      const n = (localStorage.getItem(k) || '').length * 2; bytes += n;
+      files.set(m[2], (files.get(m[2]) || 0) + n);
+    }
+    return { files, bytes };
+  };
+  const showStore = () => {
+    const { files, bytes } = scan();
+    d.el.querySelector('#opStore').textContent = `共 ${files.size} 張圖檔的資料，約 ${(bytes / 1024).toFixed(0)} KB（瀏覽器上限約 5 MB）。`;
+  };
+  showStore();
+  d.el.querySelector('#opClean').onclick = () => {
+    const del = [];
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i), m = k && k.match(PFX); if (m && m[2] !== cur) del.push(k); }
+    if (!del.length) { msg('沒有其他圖檔的資料。'); return; }
+    if (!confirm(`要清除 ${new Set(del.map(k => k.match(PFX)[2])).size} 張其他圖檔的標註、點位等資料嗎？此動作無法復原。`)) return;
+    for (const k of del) localStorage.removeItem(k);
+    showStore(); msg(`已清除 ${del.length} 筆其他圖檔的資料。`, 'res');
+  };
   d.el.querySelector('[data-ok]').onclick = () => {
     for (const c of d.el.querySelectorAll('[data-os]')) M[c.dataset.os] = c.checked;
     settings.crosshair = Math.max(1, Math.min(100, +d.el.querySelector('#opCross').value || 5));
@@ -2524,7 +2553,7 @@ function helpDialog() {
   const d = dialog('使用說明', `<div class="helpdoc">
     <h3>基本操作</h3>
     <p>跟 AutoCAD 一樣：直接用鍵盤打指令縮寫，按 <code>Enter</code> 或 <code>空白鍵</code> 執行；空白鍵在指令列空著時會重複上一個指令。<code>Esc</code> 取消。點滑鼠右鍵等於 Enter。</p>
-    <p><b>介面</b>：上方功能區分「常用、註解、檢視、輸出、說明」頁籤，雙按頁籤或按右側箭頭可縮小功能區。指令列浮在繪圖區下方，打字時會自動建議指令（可打中文搜尋，例如「面積」），↑↓ 選擇、Tab 或 Enter 執行。</p>
+    <p><b>介面</b>：上方功能區分「常用、測量、註解、檢視、輸出與說明」頁籤，雙按頁籤或按右側箭頭可縮小功能區。指令列浮在繪圖區下方，打字時會自動建議指令（可打中文搜尋，例如「面積」），↑↓ 選擇、Tab 或 Enter 執行。</p>
     <p><b>滑鼠</b>：滾輪縮放、按住中鍵拖曳平移、雙按中鍵縮放到實際範圍。左鍵點物件可選取；由左往右框選＝完全框住才選（藍色），由右往左＝碰到就選（綠色虛線）。雙按物件開啟特性。</p>
     <p><b>手機 / 平板</b>：單指拖曳平移、兩指縮放、點一下選取、<b>長按物件</b>看特性。iPhone / iPad 匯出的檔案會出現分享表單，選「儲存到檔案」即可。量測時點一下放點，會自動鎖點到端點、中點、交點等。</p>
     <p><b>輸入座標</b>：要求指定點時可打 <code>x,y</code>（絕對座標）、<code>@dx,dy</code>（相對座標）、<code>@距離&lt;角度</code>，或直接打一個數字沿游標方向。</p>

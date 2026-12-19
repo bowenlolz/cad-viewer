@@ -170,9 +170,9 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <div class="scroll"><table>
 <tr><th>位置</th><th>說明</th></tr>
 <tr><td>左上紅色 A</td><td>應用程式功能表：開啟、列印、匯出、圖檔資訊、選項、說明。</td></tr>
-<tr><td>功能區</td><td>分「常用、註解、檢視、輸出、說明」頁籤。<b>常用</b>最前面就是量長度、點位、樁號、我的位置、量測紀錄表。雙按頁籤或按右上箭頭可以縮小功能區（手機預設縮小，點頁籤才展開）。</td></tr>
+<tr><td>功能區</td><td>分「常用、測量、註解、檢視、輸出與說明」頁籤。<b>常用</b>最前面就是量長度、點位、樁號、我的位置；<b>測量</b>頁籤集中量測、點位、RTK 測量點、樁號、GPS、量測紀錄表與比例校正。雙按頁籤或按右上箭頭可以縮小功能區（手機預設縮小，點頁籤才展開）。</td></tr>
 <tr><td>右上搜尋框</td><td>輸入文字後按 Enter，尋找圖面上的文字（例如樁號、人孔編號）。</td></tr>
-<tr><td>繪圖區左上快速列</td><td>量長度、物件長度、沿線、點位、點位表、樁號、我的位置、紀錄表、復原。手機上最常用的就是這一排。</td></tr>
+<tr><td>繪圖區左上快速列</td><td>量長度、物件長度、沿線、點位、點位表、測量點、快速量測、樁號、我的位置、轉正、紀錄表、復原。手機、平板上一直顯示；電腦上功能區縮小時才出現（避免和功能區重複）。</td></tr>
 <tr><td>右上 ViewCube 與導覽列</td><td>點 ViewCube 的「上」縮放到全圖；下面一排是平移、實際範圍、縮放視窗、前一個。</td></tr>
 <tr><td>下方指令列</td><td>跟 AutoCAD 一樣可以直接打指令。打字時會自動建議指令，也能打中文找，例如「面積」。</td></tr>
 <tr><td>右下狀態列</td><td>座標、格線、正交、物件鎖點、動態輸入、線寬，以及<b>圖面單位</b>、<b>中文編碼</b>、背景顏色。</td></tr>
@@ -235,7 +235,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <section id="rtk">
 <h2>匯入 RTK 測量點</h2>
 <ol class="steps">
-<li>按 <span class="btn-name">測量點</span>（快速列）或 <span class="btn-name">匯入測量點</span>（常用頁籤），選 RTK 匯出的 CSV / TXT。</li>
+<li>按 <span class="btn-name">測量點</span>（快速列）或 <span class="btn-name">匯入測量點</span>（測量頁籤），選 RTK 匯出的 CSV / TXT。</li>
 <li>確認預覽：預設欄位順序是 <b>點號, E, N, 高程, 代碼</b>；有標題列會自動辨識。欄位不對可以手動改；E、N 顛倒時會提醒，勾「E / N 對調」即可。下方會顯示有幾點落在這張圖的範圍內。</li>
 <li>按 <span class="btn-name">匯入</span>，圖上顯示每個點的點號與高程，依代碼用不同顏色。</li>
 </ol>
@@ -329,7 +329,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <section id="views">
 <h2>旋轉畫面、具名視圖、配置</h2>
 <ul>
-<li><b>旋轉畫面</b>（<code>ROTV</code>，快捷列「轉正」）：點一條道路中心線或管線，畫面旋轉讓它變水平，方便沿路看圖、量測。<code>PLAN</code> 轉回正北。座標與量測不受影響。</li>
+<li><b>旋轉畫面</b>（<code>ROTV</code>，檢視頁籤或快速列「轉正」）：點一條道路中心線或管線，畫面旋轉讓它變水平，方便沿路看圖、量測。<code>PLAN</code> 轉回正北。座標與量測不受影響。</li>
 <li><b>具名視圖</b>（<code>V</code>）：把目前畫面存成「1 號人孔」「路口 A」等名稱，之後一點就回到該位置（含旋轉與配置）。</li>
 <li><b>逐一檢視圖層</b>（<code>LAYWALK</code>）：點圖層只顯示該圖層，用 ↑ ↓ 逐一切換，快速看懂別人的圖；關閉後自動還原。</li>
 <li><b>配置（圖紙空間）</b>：狀態列「模型」旁會列出圖檔的配置頁，點一下顯示圖紙與視埠內容，可縮放、列印（1:1 圖紙）。量測時會自動切回模型。</li>
@@ -371,7 +371,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 
 <section id="publish">
 <h2>批次出圖（一次多張）</h2>
-<p>輸出頁籤 →「批次出圖」（指令 <code>PUBLISH</code>）。先設定紙張、方向、比例，再加入圖紙，最後一次輸出：</p>
+<p>輸出與說明頁籤 →「批次出圖」（指令 <code>PUBLISH</code>）。先設定紙張、方向、比例，再加入圖紙，最後一次輸出：</p>
 <ul>
 <li><b>沿線自動分張</b>：點一條道路中心線或管線，依比例自動切成多張，每張轉正對齊線，相鄰兩張重疊（預設紙面 10 mm）。若這條線已設成樁號中心線（<code>STA</code>），每張會自動命名為樁號範圍，例如「0K+000～0K+078」。</li>
 <li><b>整張圖格狀分張</b>：依比例把整張圖切成格狀，沒有圖形的格子自動略過。</li>

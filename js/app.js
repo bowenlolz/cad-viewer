@@ -9,7 +9,15 @@ export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp
 // ---------------------------------------------------------------- 設定
 const store = {
   get(k, d) { try { const v = localStorage.getItem('cadv:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('cadv:' + k, JSON.stringify(v)); } catch { } },
+  set(k, v) {
+    try { localStorage.setItem('cadv:' + k, JSON.stringify(v)); return true; }
+    catch {
+      // 瀏覽器儲存空間已滿：提醒使用者，避免以為標註、點位已經存好
+      const now = Date.now();
+      if (!store._warn || now - store._warn > 60000) { store._warn = now; try { msg('⚠ 瀏覽器儲存空間已滿，這次的標註 / 點位 / 設定可能沒有保存。可在「選項」清除舊圖檔的資料，或先匯出 DXF / CSV 備份。', 'err'); } catch { } }
+      return false;
+    }
+  },
 };
 export const settings = Object.assign({ v: 2,
   theme: 'gray', crosshair: 5, dyn: true, osnapModes: { end: true, mid: true, cen: true, qua: false, int: true, nod: true, ins: true, nea: false },
@@ -176,7 +184,11 @@ export async function loadBuffer(saveRecent = true, f = S.file) {
     msg(`中文編碼：${encName}${settings.encoding === 'auto' ? '（自動判斷）' : ''}　圖面單位：${unitLabel(S.units)}${D.info.insunits ? '' : '（圖檔未設定，已推測）'}`);
     return true;
   } catch (err) {
-    if (sequence === loadSequence) msg('無法開啟：' + err.message, 'err');
+    if (sequence === loadSequence) {
+      const m = String(err?.message || err || '');
+      // 解析器內部的英文錯誤訊息改成看得懂的說明
+      msg('無法開啟：' + (/[\u4e00-\u9fff]/.test(m) ? m : `檔案格式異常或已損壞，無法解析${previous ? '；目前的圖面保持不變' : ''}。（${m.slice(0, 80)}）`), 'err');
+    }
     return false;
   } finally {
     if (sequence === loadSequence) loading(false);
