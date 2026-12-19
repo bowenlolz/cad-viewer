@@ -496,3 +496,9 @@ body.rib-min #gpschip { top: 96px; }
 /* 比例校正標示 */
 .calchip { background: rgba(217,119,6,.22); color: #fcd34d; border: 1px solid rgba(251,191,36,.45); border-radius: 4px; font-size: 11px; padding: 2px 8px; margin-right: 4px; cursor: pointer; white-space: nowrap; }
 .calchip:hover { background: rgba(217,119,6,.34); }
+
+/* 新版本提示 */
+#updBar { position: fixed; left: 50%; bottom: calc(46px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 90; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; background: rgba(17,44,86,.96); color: #e8f1ff; border: 1px solid rgba(56,189,248,.5); border-radius: 999px; box-shadow: 0 8px 24px rgba(0,0,0,.45); font-size: 13px; white-space: nowrap; }
+#updBar button { border: 0; border-radius: 999px; padding: 5px 12px; font: inherit; cursor: pointer; background: rgba(255,255,255,.12); color: inherit; }
+#updBar button[data-u="go"] { background: #0696d7; color: #fff; font-weight: 600; }
+#updBar button:disabled { opacity: .6; }
