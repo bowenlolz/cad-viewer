@@ -145,29 +145,40 @@ export function callWorker(msgObj, transfer) {
 export function loading(on, text) { $('#loading').hidden = !on; if (text) $('#loadMsg').textContent = text; }
 
 export async function openFile(file) {
-  const buf = await file.arrayBuffer();
-  S.file = { name: file.name, size: file.size, buf };
-  await loadBuffer();
+  try {
+    const buf = await file.arrayBuffer();
+    return await loadBuffer(true, { name: file.name, size: file.size, buf });
+  } catch (err) {
+    msg('無法讀取：' + err.message, 'err');
+    return false;
+  }
 }
-export async function loadBuffer(saveRecent = true) {
-  const f = S.file;
-  if (!f) return;
+let loadSequence = 0;
+export async function loadBuffer(saveRecent = true, f = S.file) {
+  if (!f) return false;
+  const sequence = ++loadSequence;
+  const previous = S.file;
   loading(true, '讀取檔案…');
   const t0 = performance.now();
   try {
     const copy = f.buf.slice(0);
     const m = await callWorker({ type: 'open', buf: copy, name: f.name, encoding: settings.encoding }, [copy]);
-    setDoc(m.res);
+    if (sequence !== loadSequence || S.file !== previous) return false;
+    // 解析成功後才切換檔案，避免圖面仍為舊圖、檔名卻指向新圖。
+    S.file = f;
+    try { setDoc(m.res); } catch (err) { if (S.D !== m.res) S.file = previous; throw err; }
     if (saveRecent) recentSave(f);
     const D = S.D;
     const sec = ((performance.now() - t0) / 1000).toFixed(1);
     msg(`已開啟 ${f.name}（${(f.size / 1048576).toFixed(2)} MB，${D.ents.length.toLocaleString()} 個物件，${D.layers.length} 個圖層，${sec} 秒）`, 'res');
     const encName = { 'utf-8': 'UTF-8', big5: 'Big5', gbk: 'GBK', unicode: 'Unicode', none: '不轉換' }[D.info.encoding] || D.info.encoding;
     msg(`中文編碼：${encName}${settings.encoding === 'auto' ? '（自動判斷）' : ''}　圖面單位：${unitLabel(S.units)}${D.info.insunits ? '' : '（圖檔未設定，已推測）'}`);
+    return true;
   } catch (err) {
-    msg('無法開啟：' + err.message, 'err');
+    if (sequence === loadSequence) msg('無法開啟：' + err.message, 'err');
+    return false;
   } finally {
-    loading(false);
+    if (sequence === loadSequence) loading(false);
   }
 }
 const unitLabel = (u) => ({ mm: '公釐 mm', cm: '公分 cm', m: '公尺 m', in: '英吋', ft: '英尺' }[u]);
@@ -220,8 +231,7 @@ export async function recentOpen(key) {
   const rec = await idbReq('data', 'readonly', st => st.get(key)).catch(() => null);
   const meta = (await recentList()).find(m => m.key === key);
   if (!rec || !meta) { msg('找不到這個檔案，可能已被系統清除，請重新開啟。', 'err'); await recentDelete(key); renderRecent(); return; }
-  S.file = { name: meta.name, size: meta.size, buf: rec.buf };
-  await loadBuffer();
+  await loadBuffer(true, { name: meta.name, size: meta.size, buf: rec.buf });
 }
 export async function renderRecent() {
   const el = $('#recentList'); if (!el) return;
@@ -314,6 +324,7 @@ function setDoc(D) {
   S.calib = S.file ? store.get('cal:' + S.file.name + ':' + S.file.size, null) : null;
   { const ch = document.getElementById('calibChip'); if (ch) { ch.hidden = !S.calib; if (S.calib) ch.textContent = `比例校正 ×${S.calib.toFixed(4)}`; } }
   S.redo = [];
+  refreshMeasurementLabels();
   S.viewStack = [];
   $('#ttl').innerHTML = `CAD 看圖&nbsp;&nbsp;<b>${esc(D.info.name)}</b>`;
   $('#docTabName').textContent = D.info.name;
@@ -949,7 +960,7 @@ export function loadSurvey() {
   S.survey.hidden = d.hidden || [];
 }
 // 圖面單位改變時重算測量點位置
-export function refreshSurveyUnits() { if (S.survey) { const h = S.survey.hidden; setSurvey(S.survey.pts.map(({ id, E, N, z, code }) => ({ id, E, N, z, code }))); S.survey.hidden = h; requestRender(); } }
+export function refreshSurveyUnits() { refreshMeasurementLabels(); drawOverlay(); if (S.survey) { const h = S.survey.hidden; setSurvey(S.survey.pts.map(({ id, E, N, z, code }) => ({ id, E, N, z, code }))); S.survey.hidden = h; requestRender(); } }
 
 // ---------------------------------------------------------------- 覆蓋層（游標、鎖點、標註）
 export function drawOverlay() {
@@ -1278,8 +1289,38 @@ function label(c, x, y, text, col, scale = 1, align = 'center') {
 export { label as drawLabel };
 function markupKey() { return S.file ? 'mk:' + S.file.name + ':' + S.file.size : null; }
 function loadMarkups() { const k = markupKey(); return k ? store.get(k, []) : []; }
-export function saveCalib() { if (S.file) store.set('cal:' + S.file.name + ':' + S.file.size, S.calib || null); }
-export function saveMarkups() { const k = markupKey(); if (k) store.set(k, S.markups); }
+export function saveCalib() {
+  if (S.file) store.set('cal:' + S.file.name + ':' + S.file.size, S.calib || null);
+  refreshMeasurementLabels(); drawOverlay();
+}
+// 原始幾何數值是唯一依據；更新顯示及 DXF 匯出所共用的文字。
+function refreshMeasurementLabels() {
+  const pathLength = (pts, from = 0, to = pts.length - 1) => {
+    let d = 0;
+    for (let i = from + 1; i <= to; i++) d += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    return d;
+  };
+  for (const m of S.markups) {
+    if (m.type === 'dist' && Number.isFinite(m.val)) {
+      m.label = (m.note?.startsWith('多點距離') ? '合計 ' : '') + lenShort(m.val);
+    } else if ((m.type === 'area' || m.type === 'id') && Number.isFinite(m.area)) {
+      m.label = areaShort(m.area);
+    } else if ((m.type === 'chain' || m.type === 'path') && m.pts?.length > 1) {
+      const nodes = m.type === 'chain' ? m.pts.map((_, i) => i) : m.nodes;
+      const total = Number.isFinite(m.val) ? m.val : pathLength(m.pts);
+      m.label = (m.type === 'path' ? '沿線 ' : (m.segs?.length > 1 ? '合計 ' : '')) + lenShort(total);
+      if (m.segs && nodes?.length === m.segs.length + 1 && nodes.every((n, i) => Number.isInteger(n) && n >= 0 && n < m.pts.length && (!i || n >= nodes[i - 1]))) {
+        m.segs.forEach((sg, i) => { sg[2] = lenShort(pathLength(m.pts, nodes[i], nodes[i + 1])); });
+      }
+    } else if (m.type === 'olen' && Number.isFinite(m.val)) {
+      m.label = lenShort(m.val);
+      if (Number.isFinite(m.total) && m.totalCount > 1) m.label += '\n合計 ' + lenShort(m.total) + '（' + m.totalCount + ' 個）';
+    } else if (m.type === 'pt' && m.pts?.length) {
+      m.label = 'P' + m.n + '\nE ' + fmtE(toM(wx(m.pts[0][0]))) + '\nN ' + fmtE(toM(wy(m.pts[0][1])));
+    }
+  }
+}
+export function saveMarkups() { const k = markupKey(); if (k) { refreshMeasurementLabels(); store.set(k, S.markups); } }
 export function addMarkup(m) { S.markups.push(m); S.redo = []; saveMarkups(); drawOverlay(); }
 
 // ---------------------------------------------------------------- 點選與鎖點
