@@ -1,7 +1,7 @@
 // 指令、輸入、對話方塊、匯出
 import {
   S, settings, saveSettings, THEMES, msg, setPrompt, fmt, fmtN, lenText, areaText, lenShort, areaShort, wx, wy, UNIT_M,
-  openFile, loadBuffer, callWorker, loading, toScreen, toWorld, zoomTo, zoomExtents, pushView, zoomPrev,
+  openFile, loadBuffer, callWorker, loading, OFFLINE, toScreen, toWorld, zoomTo, zoomExtents, pushView, zoomPrev,
   requestRender, renderTo, theme, layerHidden, drawOverlay, drawMarkups, addMarkup, saveMarkups, curWorld,
   pickEnt, entsInRect, entVisible, findSnap, updateSelectionUI, refreshLayerUI, setLayer, renderPalette, typeName, entRows,
   esc, setPendingProbe, layerRowHTML, bulgeArc, showStart,
@@ -145,9 +145,13 @@ def('OPEN', ['OP0', 'O'], async () => { A.$('#fileIn').click(); }, false);
 def('SAMPLE', ['範例', 'DEMO'], async () => {
   loading(true, '載入範例圖檔…');
   try {
-    const res = await fetch('samples/road-pipeline-twd97.dxf');
-    if (!res.ok) throw new Error('找不到範例圖檔（HTTP ' + res.status + '）');
-    const buf = await res.arrayBuffer();
+    let buf;
+    if (OFFLINE && OFFLINE.sampleB64) buf = Uint8Array.from(atob(OFFLINE.sampleB64), c => c.charCodeAt(0)).buffer;
+    else {
+      const res = await fetch('samples/road-pipeline-twd97.dxf');
+      if (!res.ok) throw new Error('找不到範例圖檔（HTTP ' + res.status + '）');
+      buf = await res.arrayBuffer();
+    }
     S.file = { name: '道路管線範例_TWD97.dxf', size: buf.byteLength, buf };
     await loadBuffer(false);
     msg('範例圖檔為台灣 TWD97 座標，可試試「量長度」「樁號」「點位」「圖塊統計」或切換「白底」背景。');
@@ -457,7 +461,7 @@ def('MKDXF', ['MARKUPDXF'], async () => {
 def('OPTIONS', ['OP', 'PREFERENCES', 'OSNAP', 'OS', 'DS'], async () => optionsDialog(), false);
 def('HELP', ['?', 'H'], async () => helpDialog(), false);
 def('DOCS', ['說明網頁', 'MANUAL'], async () => {
-  const url = new URL('docs/', location.href).href;
+  const url = OFFLINE ? 'https://bowenlolz.github.io/cad-viewer/docs/' : new URL('docs/', location.href).href;
   const w = window.open(url, '_blank', 'noopener');
   if (!w) location.href = url;
 }, false);

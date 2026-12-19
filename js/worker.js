@@ -1,9 +1,18 @@
 // 解析 DWG / DXF 並轉成可繪製的幾何資料（在背景執行緒執行，不卡畫面）
 import { LibreDwg, Dwg_File_Type } from '../vendor/libredwg/dist/libredwg-web.js';
+import createModule from '../vendor/libredwg/wasm/libredwg-web.js';
 import { ACI } from './aci.js';
 
 let libPromise = null;
 function getLib() {
+  if (!libPromise && self.__CADV_WASM_B64) {
+    // 離線單檔版：解析元件以 base64 內嵌，不需讀取其他檔案
+    const s = atob(self.__CADV_WASM_B64);
+    const bin = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) bin[i] = s.charCodeAt(i);
+    self.__CADV_WASM_B64 = null;
+    libPromise = createModule({ wasmBinary: bin }).then(inst => LibreDwg.createByWasmInstance(inst));
+  }
   if (!libPromise) {
     const base = new URL('../vendor/libredwg/wasm', import.meta.url).href.replace(/\/$/, '');
     libPromise = LibreDwg.create(base);

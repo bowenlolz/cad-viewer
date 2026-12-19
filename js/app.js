@@ -114,7 +114,10 @@ export const wx = (x) => x + (S.D ? S.D.origin[0] : 0);
 export const wy = (y) => y + (S.D ? S.D.origin[1] : 0);
 
 // ---------------------------------------------------------------- Worker
-const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+// 離線單檔版會先在 window.__CADV_OFFLINE 放好背景程序（含內嵌 DWG 解析元件）
+export const OFFLINE = window.__CADV_OFFLINE || null;
+// 雙擊開啟（file://）時 Chrome 不允許 module worker，離線版用傳統 worker
+const worker = OFFLINE ? new Worker(OFFLINE.workerUrl) : new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
 let reqId = 0;
 const waiting = new Map();
 worker.onmessage = (ev) => {

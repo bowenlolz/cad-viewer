@@ -4,6 +4,7 @@
 
 - **開啟工具：** https://bowenlolz.github.io/cad-viewer/
 - **使用說明（含圖解）：** https://bowenlolz.github.io/cad-viewer/docs/
+- **離線：** 網頁版開過一次（或加入主畫面）後即可離線使用；電腦也可下載 [離線單檔版](offline/cad-viewer-offline.html)（雙擊用 Chrome / Edge 開啟）。重新產生單檔版：`cd tools && npm install && npm run offline`
 
 ![量長度、物件長度、沿線長度與點位的結果](docs/img/results.jpg)
 
