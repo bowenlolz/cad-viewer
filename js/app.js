@@ -134,21 +134,37 @@ export const wy = (y) => y + (S.D ? S.D.origin[1] : 0);
 // 離線單檔版會先在 window.__CADV_OFFLINE 放好背景程序（含內嵌 DWG 解析元件）
 export const OFFLINE = window.__CADV_OFFLINE || null;
 // 雙擊開啟（file://）時 Chrome 不允許 module worker，離線版用傳統 worker
-const worker = OFFLINE ? new Worker(OFFLINE.workerUrl) : new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+// 背景程序：解析大檔後 WASM 記憶體不會自動縮回，所以大檔處理完就關掉背景程序，下次需要時再建立
+let worker = null;
 let reqId = 0;
 const waiting = new Map();
-worker.onmessage = (ev) => {
-  const m = ev.data;
-  if (m.type === 'progress') { $('#loadMsg').textContent = m.msg; return; }
-  const w = waiting.get(m.id);
-  if (!w) return;
-  waiting.delete(m.id);
-  if (m.type === 'error') w.rej(new Error(m.msg)); else w.res(m);
-};
-worker.onerror = (e) => { for (const w of waiting.values()) w.rej(new Error('背景程序錯誤：' + (e.message || ''))); waiting.clear(); };
+function makeWorker() {
+  const w = OFFLINE ? new Worker(OFFLINE.workerUrl) : new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+  w.onmessage = (ev) => {
+    const m = ev.data;
+    if (m.type === 'progress') { $('#loadMsg').textContent = m.msg; return; }
+    const r = waiting.get(m.id);
+    if (!r) return;
+    waiting.delete(m.id);
+    if (m.type === 'error') r.rej(new Error(m.msg)); else r.res(m);
+  };
+  // 背景程序當掉（例如記憶體不足）：回報錯誤並丟棄，下次自動重建
+  w.onerror = (e) => { failAll('背景程序錯誤：' + (e.message || '可能是記憶體不足')); if (worker === w) worker = null; try { w.terminate(); } catch { } };
+  return w;
+}
+function failAll(text) { for (const r of waiting.values()) r.rej(new Error(text)); waiting.clear(); }
+const RECYCLE_BYTES = 8 * 1048576;
 export function callWorker(msgObj, transfer) {
   const id = ++reqId;
-  return new Promise((res, rej) => { waiting.set(id, { res, rej }); worker.postMessage({ ...msgObj, id }, transfer || []); });
+  if (!worker) worker = makeWorker();
+  const w = worker, big = (msgObj.buf?.byteLength || 0) >= RECYCLE_BYTES;
+  return new Promise((res, rej) => {
+    waiting.set(id, { res, rej });
+    w.postMessage({ ...msgObj, id }, transfer || []);
+  }).finally(() => {
+    // 大檔處理完就釋放背景程序的記憶體（WASM 記憶體只增不減）
+    if (big && worker === w && !waiting.size) { try { w.terminate(); } catch { } worker = null; }
+  });
 }
 export function loading(on, text) { $('#loading').hidden = !on; if (text) $('#loadMsg').textContent = text; }
 
@@ -168,6 +184,12 @@ export async function loadBuffer(saveRecent = true, f = S.file) {
   const previous = S.file;
   loading(true, '讀取檔案…');
   const t0 = performance.now();
+  // 大檔提醒：解析時需要的記憶體約為檔案大小的 30 倍（DWG 壓縮過，倍數更高）
+  const mb = f.size / 1048576, isDwg = /\.dwg$/i.test(f.name);
+  const warnMB = S.ios ? (isDwg ? 6 : 30) : (isDwg ? 60 : 250);
+  if (mb >= warnMB) msg(`⚠ 這個檔案 ${mb.toFixed(1)} MB 比較大，${S.ios ? 'iPhone / iPad 記憶體有限，' : ''}讀取可能需要較久${S.ios ? '，也可能因記憶體不足讓網頁重新載入。若失敗，建議改用電腦開啟，或在 AutoCAD 先清除（PURGE）、只留需要的圖層後另存' : ''}。`, 'err');
+  // 記錄「正在開啟」：若手機因記憶體不足把網頁整個重新載入，下次開啟時可以提醒原因
+  store.set('opening', { name: f.name, size: f.size, t: Date.now() });
   try {
     const copy = f.buf.slice(0);
     const m = await callWorker({ type: 'open', buf: copy, name: f.name, encoding: settings.encoding }, [copy]);
@@ -181,6 +203,8 @@ export async function loadBuffer(saveRecent = true, f = S.file) {
     const sec = ((performance.now() - t0) / 1000).toFixed(1);
     msg(`已開啟 ${f.name}（${(f.size / 1048576).toFixed(2)} MB，${D.ents.length.toLocaleString()} 個物件，${D.layers.length} 個圖層，${sec} 秒）`, 'res');
     const encName = { 'utf-8': 'UTF-8', big5: 'Big5', gbk: 'GBK', unicode: 'Unicode', none: '不轉換' }[D.info.encoding] || D.info.encoding;
+    const sk = skippedText(D.skipped);
+    if (sk) msg(`⚠ 有 ${sk.n.toLocaleString()} 個物件無法顯示：${sk.text}。`, 'err');
     msg(`中文編碼：${encName}${settings.encoding === 'auto' ? '（自動判斷）' : ''}　圖面單位：${unitLabel(S.units)}${D.info.insunits ? '' : '（圖檔未設定，已推測）'}`);
     return true;
   } catch (err) {
@@ -191,8 +215,21 @@ export async function loadBuffer(saveRecent = true, f = S.file) {
     }
     return false;
   } finally {
+    store.set('opening', null);
     if (sequence === loadSequence) loading(false);
   }
+}
+// 無法顯示的物件：轉成看得懂的名稱
+const SKIP_NAMES = { INSERT: '圖塊（內容為空，或是外部參考 XREF）', '3DSOLID': '3D 實體', REGION: '面域', BODY: '3D 本體', SURFACE: '曲面', MESH: '網格', WIPEOUT: '遮蔽（Wipeout）', TOLERANCE: '幾何公差', ACAD_TABLE: '表格', OLE2FRAME: 'OLE 物件', PDFUNDERLAY: 'PDF 參考底圖', DWFUNDERLAY: 'DWF 參考底圖', DGNUNDERLAY: 'DGN 參考底圖', ACAD_PROXY_ENTITY: '代理物件（Civil 3D 等專用物件）', LINE: '長度為 0 的線', TEXT: '空白文字', MTEXT: '空白文字', POINT: '點' };
+export function skippedText(list) {
+  if (!list || !list.length) return null;
+  let n = 0; const parts = [];
+  for (const [t, c] of list) {
+    n += c;
+    const name = SKIP_NAMES[t] || (/^AEC|^AECC|^ACAD_|PROXY|^MAP/i.test(t) ? `專用物件 ${t}（Civil 3D / Map 等）` : t);
+    parts.push(`${name} ${c.toLocaleString()} 個`);
+  }
+  return { n, text: parts.slice(0, 6).join('、') + (parts.length > 6 ? '…' : '') };
 }
 const unitLabel = (u) => ({ mm: '公釐 mm', cm: '公分 cm', m: '公尺 m', in: '英吋', ft: '英尺' }[u]);
 
@@ -1719,3 +1756,9 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 renderRecent();
 msg('CAD 看圖 已就緒。開啟 DWG / DXF 後直接輸入指令，F1 看說明。');
 setPrompt('指令:');
+{ // 上次開檔途中網頁被重新載入（多半是手機記憶體不足）
+  const o = store.get('opening', null);
+  if (o && Date.now() - o.t < 30 * 60 * 1000) msg(`⚠ 上次開啟「${o.name}」（${(o.size / 1048576).toFixed(1)} MB）時網頁被重新載入，可能是裝置記憶體不足。建議改用電腦開啟，或在 AutoCAD 先 PURGE、刪除不需要的圖層／外部參考後另存較小的檔案。`, 'err');
+  store.set('opening', null);
+}
+

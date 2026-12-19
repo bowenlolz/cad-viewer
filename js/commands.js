@@ -7,7 +7,7 @@ import {
   esc, setPendingProbe, layerRowHTML, bulgeArc, showStart,
   toM, fmtE, tm2ToLatLon, isTWD97, pickPrimOfEnt, latLonToTM2, recentOpen, recentDelete, renderRecent,
   svHit, saveSurvey, setSurvey, refreshSurveyUnits, svColor, svVisible,
-  keepPoint, viewBox, setLayout, updateViewDecor, LENK, dimText, dimGeom, saveCalib,
+  keepPoint, viewBox, setLayout, updateViewDecor, LENK, dimText, dimGeom, saveCalib, skippedText,
 } from './app.js';
 
 const CANCEL = Symbol('cancel');
@@ -173,6 +173,7 @@ def('ABOUTFILE', ['FILEINFO'], async () => {
     ['檔名', i.name], ['格式', i.isDwg ? 'DWG' : 'DXF'], ['大小', (S.file.size / 1048576).toFixed(2) + ' MB'],
     ['物件數（模型空間）', D.ents.length.toLocaleString() + ' / ' + D.entTotal.toLocaleString()], ['繪製圖元', D.pk.length.toLocaleString()], ['文字', D.texts.length.toLocaleString()],
     ['圖層', D.layers.length], ['圖面單位 INSUNITS', i.insunits], ['字碼頁', i.codepage || '-'], ['中文編碼', i.encoding], ['解析時間', i.tParse + ' ms'],
+    ['無法顯示的物件', skippedText(D.skipped)?.text || '無'],
   ]);
 });
 
@@ -472,7 +473,7 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   if (!w) location.href = url;
 }, false);
 def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '1.7.2'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.7.3'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 

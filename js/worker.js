@@ -973,6 +973,7 @@ function build(db) {
   function runSet(all, label, paper) {
     resetBuffers();
     const viewports = [];
+    const skipped = new Map(); // 無法顯示的物件類型 → 數量
     const total = all.length;
     for (let i = 0; i < total; i++) {
       const e = all[i];
@@ -997,7 +998,7 @@ function build(db) {
         continue;
       }
       try { emit(e, ID, top, 0); } catch (err) { /* 單一物件失敗不影響整張圖 */ }
-      if (pk.length === before && texts.length === beforeT) { continue; }
+      if (pk.length === before && texts.length === beforeT) { skipped.set(e.type || '?', (skipped.get(e.type || '?') || 0) + 1); continue; }
       const info = entInfo(e, st);
       if ((e.type === 'SPLINE' || e.type === 'ELLIPSE') && info.p.len == null) {
         let l = 0;
@@ -1050,7 +1051,7 @@ function build(db) {
       pts: P, pk: new Uint8Array(pk), pl: new Int32Array(pl), pc: new Int32Array(pc), plt: new Int32Array(plt),
       pls: new Float64Array(pls), plw: new Int16Array(plw), ps: new Int32Array(ps), pn: new Int32Array(pn),
       pf: new Uint8Array(pf), pe: new Int32Array(pe), pb, pcx: CX, pcy: CY, prs: new Int32Array(prs), prn: new Int32Array(prn),
-      rings: new Int32Array(rings), texts, ents,
+      rings: new Int32Array(rings), texts, ents, skipped: [...skipped.entries()].sort((a, b) => b[1] - a[1]),
       origin: [ox, oy], ext: [ext[0] - ox, ext[1] - oy, ext[2] - ox, ext[3] - oy], viewports,
     };
     const transfer = [P.buffer, pb.buffer, CX.buffer, CY.buffer, set.pk.buffer, set.pl.buffer, set.pc.buffer, set.plt.buffer, set.pls.buffer, set.plw.buffer, set.ps.buffer, set.pn.buffer, set.pf.buffer, set.pe.buffer, set.prs.buffer, set.prn.buffer, set.rings.buffer];
