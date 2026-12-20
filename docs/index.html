@@ -117,6 +117,8 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
   <a href="#calib">比例校正</a>
   <a href="#layers">圖層與特性</a>
   <a href="#output">標註、列印與匯出</a>
+  <a href="#crs">座標系統（TWD97 / TWD67）</a>
+  <a href="#share">與同事共用量測資料</a>
   <a href="#publish">批次出圖（一次多張）</a>
   <a href="#control">操作方式</a>
   <a href="#commands">指令一覽</a>
@@ -181,6 +183,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 
 <section id="length">
 <h2>量長度 <small>三種方式</small></h2>
+<div class="note"><b>手機、平板對點技巧：</b>要點位置時<b>按住不放</b>，會出現放大鏡；手指慢慢移動對準端點、中點等鎖點（放大鏡下方顯示鎖到哪一種），放開才落點。快速點一下則照常直接落點。</div>
 <div class="cards">
   <div class="card red"><b>量長度</b><span>自己在圖上一點一點量，每一段與合計都標在圖上。</span></div>
   <div class="card red"><b>物件長度</b><span>點一條管線或聚合線，直接得到整條的實際長度，可以累加。</span></div>
@@ -369,6 +372,28 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <div class="note">標註存在這台裝置上，跟著圖檔（檔名＋大小）記住。iPhone / iPad 匯出時會出現分享表單，選「儲存到檔案」或「儲存影像」。</div>
 </section>
 
+<section id="crs">
+<h2>座標系統（TWD97 / TWD67）</h2>
+<p>狀態列單位旁會顯示這張圖的座標系統，例如「TWD97?」——問號表示是工具<b>自動推測</b>的。TWD97 與 TWD67 的座標數值範圍幾乎一樣，單看數字無法分辨，請點它（或「測量 → 座標系統」）確認：</p>
+<ul>
+<li><b>TWD97</b>：近年的圖、RTK、手機 GPS 都是這個。</li>
+<li><b>TWD67</b>：舊圖、舊地籍圖。設成 TWD67 後，GPS 位置與 TWD97 的 RTK 點會自動換算後疊上（東 −828.6 m、北 +206.9 m，誤差約數公尺）。</li>
+<li><b>局部座標</b>：原點自訂的圖，無法套 GPS。</li>
+</ul>
+<p>開「我的位置」或匯入 RTK 點時，如果照目前設定落不到圖上、換成另一個系統卻剛好落在圖上，工具會跳出提醒，一鍵切換。座標系統視窗也會檢查<b>圖面單位</b>：例如座標要換成 m 才像台灣座標、目前卻設成 mm，會提示修正。座標系統與單位都會跟著圖檔記住。</p>
+<p>匯入 RTK 時可選測量點本身的座標系統（預設 TWD97）；點表仍列原始座標，畫面上換算後顯示。</p>
+</section>
+
+<section id="share">
+<h2>與同事共用量測資料</h2>
+<p>「測量 → 分享量測資料」（<code>MKSHARE</code>）把這張圖的量測、尺寸、點位、樁號中心線、RTK 測量點、具名視圖、出圖清單、座標系統與比例校正打包成一個 <code>.cadmk.json</code> 檔。手機上會直接開分享選單，可用 LINE 傳出；電腦上則下載檔案。</p>
+<ul>
+<li>勾選「連同圖檔一起打包」，對方沒有這張圖也能直接開（10 MB 以下預設勾選，最多 25 MB）。</li>
+<li>對方用「開啟圖檔」選這個檔案即可（或「匯入量測資料」<code>MKLOAD</code>）。已經有標註時可選「取代」或「合併」，合併時點位會重新編號。</li>
+<li>圖檔改版後，舊的量測會因為檔案大小改變而對不上——先在舊版「分享量測資料」存一份，開新版後再匯入即可。座標以絕對座標保存，只要新舊版圖面位置一致就會對齊。</li>
+</ul>
+</section>
+
 <section id="publish">
 <h2>批次出圖（一次多張）</h2>
 <p>輸出與說明頁籤 →「批次出圖」（指令 <code>PUBLISH</code>）。先設定紙張、方向、比例，再加入圖紙，最後一次輸出：</p>
@@ -483,7 +508,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <p>原始碼：<a href="https://github.com/bowenlolz/cad-viewer">github.com/bowenlolz/cad-viewer</a>（GPL-3.0）。DWG 解析使用 libredwg-web。</p>
 </section>
 
-<footer>CAD 看圖 1.7.5 使用說明　·　<a href="../">開啟 CAD 看圖</a>　·　<a href="https://github.com/bowenlolz/cad-viewer">GitHub</a></footer>
+<footer>CAD 看圖 1.8.0 使用說明　·　<a href="../">開啟 CAD 看圖</a>　·　<a href="https://github.com/bowenlolz/cad-viewer">GitHub</a></footer>
 </main>
 </div>
 

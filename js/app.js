@@ -127,6 +127,37 @@ export function latLonToTM2(lat, lon, lon0 = 121) {
   return [E, Nn];
 }
 export const isTWD97 = (Em, Nm) => Em > 140000 && Em < 360000 && Nm > 2400000 && Nm < 2820000;
+// ---- 座標系統（每張圖記住）：TWD97 / TWD67 / LOCAL（局部座標，不能套 GPS）
+// TWD67 ↔ TWD97 採內政部／EPSG 常用的平移量（TM2 121°），一般誤差數公尺
+export const TWD67_DE = 828.589, TWD67_DN = -206.915; // E97 = E67 + dE，N97 = N67 + dN
+export const CRS_NAME = { TWD97: 'TWD97', TWD67: 'TWD67', LOCAL: '局部座標' };
+// 將某座標系統的 E、N（公尺）換成圖面座標系統的 E、N（公尺）
+export function crsToDraw(E, N, from) {
+  const to = S.crs || 'TWD97';
+  if (!from || from === 'SAME' || from === to || to === 'LOCAL' || from === 'LOCAL') return [E, N];
+  if (from === 'TWD97' && to === 'TWD67') return [E - TWD67_DE, N - TWD67_DN];
+  if (from === 'TWD67' && to === 'TWD97') return [E + TWD67_DE, N + TWD67_DN];
+  return [E, N];
+}
+// 圖面 E、N（公尺）→ TWD97（給經緯度、Google 地圖用）；局部座標回傳 null
+export function drawToTWD97(E, N) {
+  if (S.crs === 'LOCAL') return null;
+  return S.crs === 'TWD67' ? [E + TWD67_DE, N + TWD67_DN] : [E, N];
+}
+// 依圖面範圍推測：落在台灣 TM2 範圍 → 先當 TWD97（TWD67 數值範圍相同，無法單靠數值分辨）
+export function guessCrs(D, units) {
+  const k = UNIT_M[units], e = D.ext;
+  const cE = ((e[0] + e[2]) / 2 + D.origin[0]) * k, cN = ((e[1] + e[3]) / 2 + D.origin[1]) * k;
+  return isTWD97(cE, cN) ? 'TWD97' : 'LOCAL';
+}
+// 一批 TWD97 點：照目前圖面系統、或換成另一個系統，各有幾點落在圖面範圍內（用來提示圖面可能是 TWD67）
+export function crsFit(pts97) {
+  const k = UNIT_M[S.units], e = S.D.ext, pad = Math.max(e[2] - e[0], e[3] - e[1]) * 0.15 + 30 / k;
+  const inside = (E, N) => { const x = E / k - S.D.origin[0], y = N / k - S.D.origin[1]; return x >= e[0] - pad && x <= e[2] + pad && y >= e[1] - pad && y <= e[3] + pad; };
+  let as97 = 0, as67 = 0;
+  for (const [E, N] of pts97) { if (inside(E, N)) as97++; if (inside(E - TWD67_DE, N - TWD67_DN)) as67++; }
+  return { as97, as67, n: pts97.length };
+}
 export const wx = (x) => x + (S.D ? S.D.origin[0] : 0);
 export const wy = (y) => y + (S.D ? S.D.origin[1] : 0);
 
@@ -170,6 +201,8 @@ export function loading(on, text) { $('#loading').hidden = !on; if (text) $('#lo
 
 export async function openFile(file) {
   try {
+    // 量測資料包（同事分享的 .cadmk）→ 交給匯入
+    if (/\.cadmk(\.json)?$/i.test(file.name) && S.onPack) return await S.onPack(file);
     const buf = await file.arrayBuffer();
     return await loadBuffer(true, { name: file.name, size: file.size, buf });
   } catch (err) {
@@ -365,9 +398,18 @@ function setDoc(D) {
   D.layerSaved = null;
   // 單位
   const iu = D.info.insunits;
-  S.units = iu === 4 ? 'mm' : iu === 5 ? 'cm' : iu === 6 ? 'm' : iu === 1 ? 'in' : iu === 2 ? 'ft' : (Math.hypot(w, h) > 20000 ? 'mm' : 'm');
+  const fkey = S.file ? S.file.name + ':' + S.file.size : null;
+  const cx0 = (D.ext[0] + D.ext[2]) / 2 + D.origin[0], cy0 = (D.ext[1] + D.ext[3]) / 2 + D.origin[1];
+  S.units = iu === 4 ? 'mm' : iu === 5 ? 'cm' : iu === 6 ? 'm' : iu === 1 ? 'in' : iu === 2 ? 'ft'
+    // 沒設定單位：座標像 TWD97 公尺就用 m（長距離道路圖也不會誤判成 mm），像 TWD97 公釐就用 mm
+    : isTWD97(cx0, cy0) ? 'm' : isTWD97(cx0 / 1000, cy0 / 1000) ? 'mm' : (Math.hypot(w, h) > 20000 ? 'mm' : 'm');
+  const savedU = fkey ? store.get('unit:' + fkey, null) : null;
+  if (savedU && UNIT_M[savedU]) S.units = savedU;
   $('#unitSel').value = S.units;
   S.D = D;
+  const savedC = fkey ? store.get('crs:' + fkey, null) : null;
+  S.crs = savedC || guessCrs(D, S.units); S.crsSet = !!savedC;
+  { const ch = document.getElementById('crsChip'); if (ch) { ch.hidden = false; ch.textContent = CRS_NAME[S.crs] + (S.crsSet ? '' : '?'); ch.title = `圖面座標系統：${CRS_NAME[S.crs]}${S.crsSet ? '' : '（自動推測，點一下確認）'}`; } }
   S.sel.clear(); S.hover = -1;
   S.markups = loadMarkups();
   loadSurvey();
@@ -987,18 +1029,19 @@ export function saveSurvey() {
   const k = svKey(); if (!k) return;
   if (!S.survey || !S.survey.pts.length) { try { localStorage.removeItem('cadv:' + k); } catch { } return; }
   const sv = S.survey;
-  store.set(k, { pts: sv.pts.map(p => [p.id, p.E, p.N, p.z ?? null, p.code || '']), hidden: sv.hidden, src: sv.src });
+  store.set(k, { pts: sv.pts.map(p => [p.id, p.E, p.N, p.z ?? null, p.code || '']), hidden: sv.hidden, src: sv.src, crs: sv.crs || 'SAME' });
 }
-export function setSurvey(rows, src) {
-  // rows: [{id,E,N,z,code}]，座標為公尺
+export function setSurvey(rows, src, crs) {
+  // rows: [{id,E,N,z,code}]，座標為公尺；crs = 測量點的座標系統（'SAME' 表示與圖面相同）
   if (!rows || !rows.length) { S.survey = null; return; }
   const k = UNIT_M[S.units];
+  crs = crs || S.survey?.crs || 'SAME';
   const codes = [];
   for (const r of rows) if (!codes.includes(r.code || '')) codes.push(r.code || '');
   const prevHidden = S.survey?.hidden || [];
   S.survey = {
-    pts: rows.map(r => ({ ...r, x: r.E / k - S.D.origin[0], y: r.N / k - S.D.origin[1] })),
-    codes, hidden: prevHidden.filter(c => codes.includes(c)), src: src || S.survey?.src || [],
+    pts: rows.map(r => { const [E, N] = crsToDraw(r.E, r.N, crs); return { ...r, x: E / k - S.D.origin[0], y: N / k - S.D.origin[1] }; }),
+    codes, hidden: prevHidden.filter(c => codes.includes(c)), src: src || S.survey?.src || [], crs,
   };
 }
 export function loadSurvey() {
@@ -1006,7 +1049,7 @@ export function loadSurvey() {
   const k = svKey(); if (!k) return;
   const d = store.get(k, null);
   if (!d || !d.pts || !d.pts.length) return;
-  setSurvey(d.pts.map(a => ({ id: a[0], E: a[1], N: a[2], z: a[3], code: a[4] })), d.src);
+  setSurvey(d.pts.map(a => ({ id: a[0], E: a[1], N: a[2], z: a[3], code: a[4] })), d.src, d.crs || 'SAME');
   S.survey.hidden = d.hidden || [];
 }
 // 圖面單位改變時重算測量點位置

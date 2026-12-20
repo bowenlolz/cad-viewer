@@ -507,3 +507,10 @@ body.rib-min #gpschip { top: 96px; }
 @media (max-width: 700px) {
   #updBar { bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 106px); font-size: 12.5px; }
 }
+
+/* 座標系統標示 */
+.crschip { background: transparent; color: var(--tx2); border: 1px solid rgba(255,255,255,.14); border-radius: 3px; font-size: 11px; padding: 1px 6px; margin-right: 4px; cursor: pointer; white-space: nowrap; }
+.crschip:hover { color: var(--tx); border-color: var(--acc); }
+
+/* 觸控放大鏡 */
+#loupe { position: fixed; z-index: 95; border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 2px rgba(255,255,255,.9), 0 0 0 3px rgba(6,150,215,.9), 0 10px 26px rgba(0,0,0,.5); }
