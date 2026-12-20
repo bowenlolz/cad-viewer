@@ -185,11 +185,11 @@ body.rib-min.rib-pop #ribbon { display: block; position: absolute; left: 0; righ
 #navbar svg { width: 16px; height: 16px; }
 
 /* 開始頁 */
-#welcome { position: absolute; inset: 0; z-index: 15; background: radial-gradient(900px 520px at 18% 0%, rgba(14,165,233,.13) 0%, transparent 60%), radial-gradient(700px 420px at 85% 95%, rgba(229,57,69,.07) 0%, transparent 55%), #181e27; overflow: auto; }
+#welcome { position: absolute; inset: 0; z-index: 15; background: radial-gradient(900px 520px at 18% 0%, rgba(14,165,233,.13) 0%, transparent 60%), radial-gradient(700px 420px at 85% 95%, rgba(56,189,248,.06) 0%, transparent 55%), #181e27; overflow: auto; }
 .startpage { display: flex; gap: clamp(28px, 4vw, 56px); padding: clamp(24px, 5vw, 60px) clamp(20px, 5vw, 68px); max-width: 1220px; margin: 0 auto; flex-wrap: wrap; align-items: flex-start; }
 .st-left { flex: 0 0 296px; }
 .st-brand { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
-.st-brand svg { width: 46px; height: 46px; filter: drop-shadow(0 4px 12px rgba(229,57,69,.3)); }
+.st-brand svg { width: 46px; height: 46px; filter: drop-shadow(0 4px 12px rgba(56,189,248,.25)); }
 .st-brand b { display: block; font-size: 26px; font-weight: 700; color: #fff; letter-spacing: .02em; line-height: 1.15; }
 .st-brand span { font-size: 13.5px; color: var(--tx3); }
 .st-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 20px; }
