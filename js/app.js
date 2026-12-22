@@ -128,26 +128,38 @@ export function latLonToTM2(lat, lon, lon0 = 121) {
 }
 export const isTWD97 = (Em, Nm) => Em > 140000 && Em < 360000 && Nm > 2400000 && Nm < 2820000;
 // ---- 座標系統（每張圖記住）：TWD97 / TWD67 / LOCAL（局部座標，不能套 GPS）
-// TWD67 ↔ TWD97 採內政部／EPSG 常用的平移量（TM2 121°），一般誤差數公尺
-export const TWD67_DE = 828.589, TWD67_DN = -206.915; // E97 = E67 + dE，N97 = N67 + dN
+// TWD67 ↔ TWD97（TM2 121°）：平移＋縮放旋轉四參數，全台誤差約 2 m 以內（固定平移量在南北兩端會多差 2～3 m）
+const K67A = 0.00001549, K67B = 0.000006521;
+export const to97 = (E, N) => [E + 807.8 + K67A * E + K67B * N, N - 248.6 + K67A * N + K67B * E];
+export const to67 = (E, N) => [E - 807.8 - K67A * E - K67B * N, N + 248.6 - K67A * N - K67B * E];
 export const CRS_NAME = { TWD97: 'TWD97', TWD67: 'TWD67', LOCAL: '局部座標' };
 // 將某座標系統的 E、N（公尺）換成圖面座標系統的 E、N（公尺）
 export function crsToDraw(E, N, from) {
   const to = S.crs || 'TWD97';
   if (!from || from === 'SAME' || from === to || to === 'LOCAL' || from === 'LOCAL') return [E, N];
-  if (from === 'TWD97' && to === 'TWD67') return [E - TWD67_DE, N - TWD67_DN];
-  if (from === 'TWD67' && to === 'TWD97') return [E + TWD67_DE, N + TWD67_DN];
+  if (from === 'TWD97' && to === 'TWD67') return to67(E, N);
+  if (from === 'TWD67' && to === 'TWD97') return to97(E, N);
   return [E, N];
 }
 // 圖面 E、N（公尺）→ TWD97（給經緯度、Google 地圖用）；局部座標回傳 null
 export function drawToTWD97(E, N) {
   if (S.crs === 'LOCAL') return null;
-  return S.crs === 'TWD67' ? [E + TWD67_DE, N + TWD67_DN] : [E, N];
+  return S.crs === 'TWD67' ? to97(E, N) : [E, N];
 }
 // 依圖面範圍推測：落在台灣 TM2 範圍 → 先當 TWD97（TWD67 數值範圍相同，無法單靠數值分辨）
+// 圖面主體中心（圖元中心的中位數）：不受遠處零星物件（原點圖塊、誤畫的點）影響
+export function bodyCenter(D) {
+  if (D.body) return D.body;
+  const n = D.pk.length, xs = [], ys = [], step = Math.max(1, Math.floor(n / 5000));
+  for (let i = 0; i < n; i += step) { if (D.pf[i] & 20) continue; xs.push((D.pb[4 * i] + D.pb[4 * i + 2]) / 2); ys.push((D.pb[4 * i + 1] + D.pb[4 * i + 3]) / 2); }
+  if (!xs.length) for (const t of D.texts) { xs.push(t.x); ys.push(t.y); }
+  const med = (a) => a.sort((p, q) => p - q)[a.length >> 1];
+  const e = D.ext;
+  return (D.body = xs.length ? [med(xs), med(ys)] : [(e[0] + e[2]) / 2, (e[1] + e[3]) / 2]);
+}
 export function guessCrs(D, units) {
-  const k = UNIT_M[units], e = D.ext;
-  const cE = ((e[0] + e[2]) / 2 + D.origin[0]) * k, cN = ((e[1] + e[3]) / 2 + D.origin[1]) * k;
+  const k = UNIT_M[units], c = bodyCenter(D);
+  const cE = (c[0] + D.origin[0]) * k, cN = (c[1] + D.origin[1]) * k;
   return isTWD97(cE, cN) ? 'TWD97' : 'LOCAL';
 }
 // 一批 TWD97 點：照目前圖面系統、或換成另一個系統，各有幾點落在圖面範圍內（用來提示圖面可能是 TWD67）
@@ -155,7 +167,7 @@ export function crsFit(pts97) {
   const k = UNIT_M[S.units], e = S.D.ext, pad = Math.max(e[2] - e[0], e[3] - e[1]) * 0.15 + 30 / k;
   const inside = (E, N) => { const x = E / k - S.D.origin[0], y = N / k - S.D.origin[1]; return x >= e[0] - pad && x <= e[2] + pad && y >= e[1] - pad && y <= e[3] + pad; };
   let as97 = 0, as67 = 0;
-  for (const [E, N] of pts97) { if (inside(E, N)) as97++; if (inside(E - TWD67_DE, N - TWD67_DN)) as67++; }
+  for (const [E, N] of pts97) { if (inside(E, N)) as97++; if (inside(...to67(E, N))) as67++; }
   return { as97, as67, n: pts97.length };
 }
 export const wx = (x) => x + (S.D ? S.D.origin[0] : 0);
@@ -238,6 +250,10 @@ export async function loadBuffer(saveRecent = true, f = S.file) {
     const encName = { 'utf-8': 'UTF-8', big5: 'Big5', gbk: 'GBK', unicode: 'Unicode', none: '不轉換' }[D.info.encoding] || D.info.encoding;
     const sk = skippedText(D.skipped);
     if (sk) msg(`⚠ 有 ${sk.n.toLocaleString()} 個物件無法顯示：${sk.text}。`, 'err');
+    if (S.unitNote) msg(`⚠ 檔頭單位寫 ${S.unitNote}，但座標數值是台灣 TM2 的 ${S.units}，已依座標改用 ${S.units}。若不對請在狀態列改回。`, 'err');
+    if (D.info.ucs) msg(`⚠ 這張圖設有使用者座標系統（UCS，原點 ${fmt(D.info.ucs.x, 3)}, ${fmt(D.info.ucs.y, 3)}，旋轉 ${(D.info.ucs.a * 180 / Math.PI).toFixed(3)}°）。AutoCAD 裡看到的是 UCS 座標，本工具的點位是世界座標（WCS），數字會不同；點位訊息會兩種都列出。`, 'err');
+    { let bad = 0; for (const t of D.texts) if (/[\uFFFD\uE000-\uF8FF]/.test(t.s)) bad++;
+      if (bad) msg(`⚠ 有 ${bad} 處文字含無法辨識的字（造字、罕用字或檔案內損壞的字元），會顯示成 □ 或 �。若大片亂碼，請到「設定」把編碼改成 Big5、UTF-8 或 GBK 試試。`, 'err'); }
     msg(`中文編碼：${encName}${settings.encoding === 'auto' ? '（自動判斷）' : ''}　圖面單位：${unitLabel(S.units)}${D.info.insunits ? '' : '（圖檔未設定，已推測）'}`);
     return true;
   } catch (err) {
@@ -331,6 +347,7 @@ function indexSet(D) {
   const n = D.pk.length;
   // 物件 → 圖元範圍
   const ne = D.ents.length;
+  if (D.pvs) { D.pvOf = new Map(); for (let i = 0; i < D.pvs.length; i += 3) D.pvOf.set(D.pvs[i], [D.pvs[i + 1], D.pvs[i + 2]]); }
   D.entP0 = new Int32Array(ne).fill(-1); D.entP1 = new Int32Array(ne).fill(-1);
   D.entT0 = new Int32Array(ne).fill(-1); D.entT1 = new Int32Array(ne).fill(-1);
   for (let i = 0; i < n; i++) { const e = D.pe[i]; if (D.entP0[e] < 0) D.entP0[e] = i; D.entP1[e] = i + 1; }
@@ -399,18 +416,21 @@ function setDoc(D) {
   // 單位
   const iu = D.info.insunits;
   const fkey = S.file ? S.file.name + ':' + S.file.size : null;
-  const cx0 = (D.ext[0] + D.ext[2]) / 2 + D.origin[0], cy0 = (D.ext[1] + D.ext[3]) / 2 + D.origin[1];
-  S.units = iu === 4 ? 'mm' : iu === 5 ? 'cm' : iu === 6 ? 'm' : iu === 1 ? 'in' : iu === 2 ? 'ft'
-    // 沒設定單位：座標像 TWD97 公尺就用 m（長距離道路圖也不會誤判成 mm），像 TWD97 公釐就用 mm
-    : isTWD97(cx0, cy0) ? 'm' : isTWD97(cx0 / 1000, cy0 / 1000) ? 'mm' : (Math.hypot(w, h) > 20000 ? 'mm' : 'm');
+  const bc = bodyCenter(D), cx0 = bc[0] + D.origin[0], cy0 = bc[1] + D.origin[1];
+  const hdrU = { 1: 'in', 2: 'ft', 4: 'mm', 5: 'cm', 6: 'm' }[iu] || null;
+  // 座標數值像台灣 TM2 → 以座標為準。很多圖用 AutoCAD 公制樣板開（檔頭寫 mm）卻以 m 畫，只看檔頭會差 1000 倍
+  const twU = ['m', 'mm', 'cm'].find(u => isTWD97(cx0 * UNIT_M[u], cy0 * UNIT_M[u])) || null;
+  S.units = twU || hdrU || (Math.hypot(w, h) > 20000 ? 'mm' : 'm');
+  S.unitNote = twU && hdrU && twU !== hdrU ? hdrU : null;
   const savedU = fkey ? store.get('unit:' + fkey, null) : null;
-  if (savedU && UNIT_M[savedU]) S.units = savedU;
+  if (savedU && UNIT_M[savedU]) { S.units = savedU; S.unitNote = null; }
   $('#unitSel').value = S.units;
   S.D = D;
   const savedC = fkey ? store.get('crs:' + fkey, null) : null;
   S.crs = savedC || guessCrs(D, S.units); S.crsSet = !!savedC;
   { const ch = document.getElementById('crsChip'); if (ch) { ch.hidden = false; ch.textContent = CRS_NAME[S.crs] + (S.crsSet ? '' : '?'); ch.title = `圖面座標系統：${CRS_NAME[S.crs]}${S.crsSet ? '' : '（自動推測，點一下確認）'}`; } }
   S.sel.clear(); S.hover = -1;
+  migrateOrigin(D, fkey);
   S.markups = loadMarkups();
   loadSurvey();
   S.calib = S.file ? store.get('cal:' + S.file.name + ':' + S.file.size, null) : null;
@@ -1380,6 +1400,36 @@ function label(c, x, y, text, col, scale = 1, align = 'center') {
   c.textBaseline = 'alphabetic';
 }
 export { label as drawLabel };
+// 標註、視圖、出圖框存的是相對於圖面原點的座標；原點取自圖面範圍，文字內容一變（例如改編碼）就會移動。
+// 這裡記下存檔時的原點，下次開圖若不同就平移回正確位置。
+function migrateOrigin(D, fkey) {
+  if (!fkey) return;
+  const [ox, oy] = D.origin, prev = store.get('org:' + fkey, null);
+  let d = null;
+  if (prev) d = [prev[0] - ox, prev[1] - oy];
+  else {
+    // 舊資料沒有記原點：點位標籤裡有絕對座標，用它反推
+    const pt = store.get('mk:' + fkey, []).find(m => m.type === 'pt' && /E [\d,.-]+\nN [\d,.-]+/.test(m.label || ''));
+    if (pt) {
+      const m = pt.label.match(/E ([\d,.-]+)\nN ([\d,.-]+)/), E = +m[1].replace(/,/g, ''), N = +m[2].replace(/,/g, '');
+      const span = Math.hypot(D.ext[2] - D.ext[0], D.ext[3] - D.ext[1]);
+      for (const u of ['m', 'mm', 'cm', 'ft', 'in']) {
+        const dx = E / UNIT_M[u] - ox - pt.pts[0][0], dy = N / UNIT_M[u] - oy - pt.pts[0][1];
+        if (Math.hypot(dx, dy) < span * 0.5) { const tol = 0.002 / UNIT_M[u]; if (Math.abs(dx) > tol || Math.abs(dy) > tol) d = [dx, dy]; break; }
+      }
+    }
+  }
+  if (d && (Math.abs(d[0]) > 1e-9 || Math.abs(d[1]) > 1e-9)) {
+    const mv = (p) => [p[0] + d[0], p[1] + d[1], ...p.slice(2)];
+    const mk = store.get('mk:' + fkey, []);
+    if (mk.length) store.set('mk:' + fkey, mk.map(m => ({ ...m, pts: (m.pts || []).map(mv), ...(m.segs ? { segs: m.segs.map(mv) } : {}) })));
+    for (const k of ['views:', 'pub:']) {
+      const a = store.get(k + fkey, []);
+      if (a.length) store.set(k + fkey, a.map(v => v.layout != null || v.kind === 'layout' ? v : { ...v, cx: v.cx + d[0], cy: v.cy + d[1] }));
+    }
+  }
+  store.set('org:' + fkey, [ox, oy]);
+}
 function markupKey() { return S.file ? 'mk:' + S.file.name + ':' + S.file.size : null; }
 function loadMarkups() { const k = markupKey(); return k ? store.get(k, []) : []; }
 export function saveCalib() {
@@ -1561,12 +1611,24 @@ export function findSnap(sx, sy) {
       if (k === 1) continue;
       const real = !!(f & 2);
       const hasC = !isNaN(D.pcx[i]);
+      const pv = D.pvOf && D.pvOf.get(i);
+      if (pv) { // 含弧的聚合線：鎖真正的頂點、各段中點
+        for (let q = 0; q < pv[1]; q++) {
+          const a = 2 * (s + D.pvi[pv[0] + q]);
+          if (M.end) consider('end', P[a], P[a + 1]);
+          if (M.mid && q + 1 < pv[1]) {
+            const b2 = 2 * (s + D.pvi[pv[0] + q + 1]), g = (b2 - a) / 2;
+            if (g === 1) consider('mid', (P[a] + P[b2]) / 2, (P[a + 1] + P[b2 + 1]) / 2, 0.05);
+            else if (g > 1) { const m = a + 2 * (g >> 1); consider('mid', P[m], P[m + 1], 0.05); }
+          }
+        }
+      }
       if (k === 2) {
-        for (let j = 0; j + 1 < n; j += 2) { const a = 2 * (s + j); collectSeg(segs, P[a], P[a + 1], P[a + 2], P[a + 3], x, y, tol); }
+        for (let j = 0; j + 1 < n; j += 2) { const a = 2 * (s + j); collectSeg(segs, P[a], P[a + 1], P[a + 2], P[a + 3], x, y, tol, i); }
         continue;
       }
-      for (let j = 1; j < n; j++) { const a = 2 * (s + j - 1); collectSeg(segs, P[a], P[a + 1], P[a + 2], P[a + 3], x, y, tol); }
-      if ((f & 1) && n > 2) { const a = 2 * (s + n - 1), b2 = 2 * s; collectSeg(segs, P[a], P[a + 1], P[b2], P[b2 + 1], x, y, tol); }
+      for (let j = 1; j < n; j++) { const a = 2 * (s + j - 1); collectSeg(segs, P[a], P[a + 1], P[a + 2], P[a + 3], x, y, tol, i); }
+      if ((f & 1) && n > 2) { const a = 2 * (s + n - 1), b2 = 2 * s; collectSeg(segs, P[a], P[a + 1], P[b2], P[b2 + 1], x, y, tol, i); }
       if (M.end) {
         if (real) for (let j = 0; j < n; j++) consider('end', P[2 * (s + j)], P[2 * (s + j) + 1]);
         else if (!(f & 1)) { consider('end', P[2 * s], P[2 * s + 1]); consider('end', P[2 * (s + n - 1)], P[2 * (s + n - 1) + 1]); }
@@ -1579,7 +1641,9 @@ export function findSnap(sx, sy) {
       }
       if (hasC && (M.cen || M.qua)) {
         const cx = D.pcx[i], cy = D.pcy[i];
-        if (M.cen) consider('cen', cx, cy, 0.1);
+        // 小圓（人孔、點位符號）優先鎖圓心
+        const small = (f & 1) && Math.hypot(P[2 * s] - cx, P[2 * s + 1] - cy) < tol * 1.2;
+        if (M.cen) consider('cen', cx, cy, small ? -1 : 0.1);
         if (M.qua && (f & 1)) {
           const r = Math.hypot(P[2 * s] - cx, P[2 * s + 1] - cy);
           consider('qua', cx + r, cy); consider('qua', cx - r, cy); consider('qua', cx, cy + r); consider('qua', cx, cy - r);
@@ -1588,28 +1652,32 @@ export function findSnap(sx, sy) {
     }
     if (M.ins) for (const ti of tile.texts) { const t = D.texts[ti]; if (!layerHidden(t.l)) consider('ins', t.x, t.y, 0.1); }
   }
+  if (M.ins && D.ins) for (let i = 0; i < D.ins.length; i += 3) {
+    if (Math.abs(D.ins[i] - x) <= tol && Math.abs(D.ins[i + 1] - y) <= tol && !layerHidden(D.ins[i + 2])) consider('ins', D.ins[i], D.ins[i + 1], 0.02);
+  }
   if (M.nod && S.survey) for (const p of S.survey.pts) {
     if (Math.abs(p.x - x) > tol || Math.abs(p.y - y) > tol || !svVisible(p)) continue;
     consider('nod', p.x, p.y, -0.1);
   }
-  if (M.int && segs.length > 1 && segs.length < 600) {
-    for (let a = 0; a < segs.length; a += 4) for (let b = a + 4; b < segs.length; b += 4) {
+  if (M.int && segs.length > 5 && segs.length < 1500) {
+    for (let a = 0; a < segs.length; a += 5) for (let b = a + 5; b < segs.length; b += 5) {
+      if (segs[a + 4] === segs[b + 4]) continue; // 同一條線（圓、弧）相鄰的分段不是交點
       const p = segInt(segs[a], segs[a + 1], segs[a + 2], segs[a + 3], segs[b], segs[b + 1], segs[b + 2], segs[b + 3]);
       if (p) consider('int', p[0], p[1], -0.05);
     }
   }
   if (!best && M.nea && segs.length) {
     let nd = Infinity, np = null;
-    for (let a = 0; a < segs.length; a += 4) { const [d, qx, qy] = segDist(x, y, segs[a], segs[a + 1], segs[a + 2], segs[a + 3]); if (d < nd) { nd = d; np = [qx, qy]; } }
+    for (let a = 0; a < segs.length; a += 5) { const [d, qx, qy] = segDist(x, y, segs[a], segs[a + 1], segs[a + 2], segs[a + 3]); if (d < nd) { nd = d; np = [qx, qy]; } }
     if (np && nd <= tol) best = { t: 'nea', x: np[0], y: np[1] };
   }
   return best;
 }
-function collectSeg(segs, ax, ay, bx, by, x, y, tol) {
-  if (segs.length > 2400) return;
+function collectSeg(segs, ax, ay, bx, by, x, y, tol, id) {
+  if (segs.length > 3000) return;
   if (Math.max(ax, bx) < x - tol || Math.min(ax, bx) > x + tol || Math.max(ay, by) < y - tol || Math.min(ay, by) > y + tol) return;
   if (segDist(x, y, ax, ay, bx, by)[0] > tol) return;
-  segs.push(ax, ay, bx, by);
+  segs.push(ax, ay, bx, by, id);
 }
 
 // ---------------------------------------------------------------- 選取狀態 → 介面

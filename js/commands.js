@@ -5,7 +5,7 @@ import {
   requestRender, renderTo, theme, layerHidden, drawOverlay, drawMarkups, addMarkup, saveMarkups, curWorld,
   pickEnt, entsInRect, entVisible, findSnap, updateSelectionUI, refreshLayerUI, setLayer, renderPalette, typeName, entRows,
   esc, setPendingProbe, layerRowHTML, bulgeArc, showStart,
-  toM, fmtE, tm2ToLatLon, isTWD97, pickPrimOfEnt, latLonToTM2, crsToDraw, drawToTWD97, crsFit, guessCrs, CRS_NAME, TWD67_DE, TWD67_DN, recentOpen, recentDelete, renderRecent,
+  toM, fmtE, tm2ToLatLon, isTWD97, pickPrimOfEnt, latLonToTM2, crsToDraw, drawToTWD97, crsFit, guessCrs, CRS_NAME, to97, to67, bodyCenter, recentOpen, recentDelete, renderRecent,
   svHit, saveSurvey, setSurvey, refreshSurveyUnits, svColor, svVisible,
   keepPoint, viewBox, setLayout, updateViewDecor, LENK, dimText, dimGeom, saveCalib, skippedText, SNAP_NAMES,
 } from './app.js';
@@ -474,7 +474,7 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   if (!w) location.href = url;
 }, false);
 def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '1.8.1'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.8.2'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -679,6 +679,8 @@ function ptMsg(n, p) {
   let t = `P${n}　E(X) = ${fmtE(c.E)} m　N(Y) = ${fmtE(c.N)} m`;
   if (S.units !== 'm') t += `　（圖面座標 ${fmt(c.X)}, ${fmt(c.Y)}）`;
   if (c.ll) t += `　經緯度 ${c.ll[0].toFixed(6)}, ${c.ll[1].toFixed(6)}`;
+  const u = S.D.info.ucs;
+  if (u) { const dx = c.X - u.x, dy = c.Y - u.y, cs = Math.cos(u.a), sn = Math.sin(u.a); t += `　UCS ${fmt(dx * cs + dy * sn, 3)}, ${fmt(-dx * sn + dy * cs, 3)}`; }
   return t;
 }
 def('PT', ['點位', 'POINTID', 'PID', 'PTS'], async () => {
@@ -692,8 +694,10 @@ def('PT', ['點位', 'POINTID', 'PID', 'PTS'], async () => {
       if (i >= 0) { const m = S.markups.splice(i, 1)[0]; saveMarkups(); drawOverlay(); msg(`已刪除 P${m.n}。`); added = Math.max(0, added - 1); }
       continue;
     }
-    addMarkup({ type: 'pt', pts: [p], n, label: ptLabel(n, p) });
+    const err = p.free ? toM((S.touch ? (p.fine ? 3 : 10) : 2) / S.view.s) : 0;
+    addMarkup({ type: 'pt', pts: [[p[0], p[1]]], n, label: ptLabel(n, p), ...(p.free ? { free: +err.toFixed(3) } : {}) });
     msg(ptMsg(n, p), 'res');
+    if (p.free) msg(`⚠ P${n} 沒有鎖到端點、圓心等，是手點的概略位置（約 ±${err < 1 ? err.toFixed(2) : err.toFixed(1)} m）。要準確座標請放大後再點${S.touch ? '，或按住不放用放大鏡對到鎖點' : '，看到鎖點符號再按'}。`, 'err');
     added++;
   }
   if (added) msg(`共 ${ptMarks().length} 個點位。輸入 PTLIST 或按「點位表」可複製到 Excel、匯出 CSV。`);
@@ -872,7 +876,7 @@ def('GPS', ['我的位置', 'LOCATE ME', 'GEO'], async () => {
   if (gpsWatch != null) { gpsStop(); return; }
   if (!('geolocation' in navigator)) { msg('此裝置或瀏覽器不支援定位。', 'err'); return; }
   if (!window.isSecureContext) { msg('定位需要 https 網址（GitHub Pages 可以）。', 'err'); return; }
-  const e = S.D.ext, cE = toM(wx((e[0] + e[2]) / 2)), cN = toM(wy((e[1] + e[3]) / 2));
+  const bc = bodyCenter(S.D), cE = toM(wx(bc[0])), cN = toM(wy(bc[1]));
   if (S.crs === 'LOCAL' || !isTWD97(cE, cN)) { msg('這張圖不是 TWD97 / TWD67 座標（可能是局部座標，或圖面單位不對），無法顯示 GPS 位置。可用「座標系統」(CRS) 檢查。', 'err'); return; }
   gpsFirst = true; S.gpsFollow = true;
   for (const b of A.$$('[data-cmd="GPS"]')) b.classList.add('on');
@@ -937,7 +941,7 @@ export function updateCrsChip() {
 def('CRS', ['座標系統', 'COORDSYS', 'DATUM'], async () => crsDialog());
 function crsDialog() {
   const D = S.D, e = D.ext;
-  const cx = wx((e[0] + e[2]) / 2), cy = wy((e[1] + e[3]) / 2);
+  const cx = wx(bodyCenter(D)[0]), cy = wy(bodyCenter(D)[1]); void e;
   const cand = Object.keys(UNIT_M).filter(u => isTWD97(cx * UNIT_M[u], cy * UNIT_M[u]));
   const unitNote = cand.length && !cand.includes(S.units) ? `<p style="color:#ffb454;margin:6px 0 0">⚠ 圖面座標換成 <b>${cand.join(' 或 ')}</b> 才像台灣 TM2 座標，目前單位是 ${S.units}，可能設錯了。<button class="btn" type="button" data-u="${cand[0]}">改成 ${cand[0]}</button></p>` : '';
   const d = dialog('座標系統', `
@@ -1217,7 +1221,7 @@ function rtkImportDialog() {
     const notes = [`共 <b>${out.length}</b> 點${bad.length ? `，略過 ${bad.length} 列無法讀取的資料（第 ${bad.slice(0, 5).join('、')}${bad.length > 5 ? '…' : ''} 列）` : ''}。`];
     if (out.length && twSwap > tw && twSwap > out.length / 2) notes.push('<span style="color:#ffb454">⚠ 看起來 E、N 欄位顛倒了，請勾選「E / N 對調」。</span>');
     if (out.length && crsSel.value !== 'SAME' && S.crs !== 'LOCAL') {
-      const pts97 = out.map(p => crsSel.value === 'TWD67' ? [p.E + TWD67_DE, p.N + TWD67_DN] : [p.E, p.N]);
+      const pts97 = out.map(p => crsSel.value === 'TWD67' ? to97(p.E, p.N) : [p.E, p.N]);
       const f = crsFit(pts97), cur = S.crs === 'TWD67' ? f.as67 : f.as97, alt = S.crs === 'TWD67' ? f.as97 : f.as67;
       if (alt > cur && alt >= out.length * 0.5) notes.push(`<span style="color:#ffb454">⚠ 照目前設定只有 ${cur} 點在圖上；如果把<b>圖面</b>當成 ${S.crs === 'TWD67' ? 'TWD97' : 'TWD67'}，會有 ${alt} 點在圖上。圖面座標系統可能設錯了，匯入後可用「座標系統」切換。</span>`);
     }
@@ -1251,8 +1255,8 @@ function rtkImportDialog() {
     let base = prev;
     const from = (S.survey?.crs || 'SAME') === 'SAME' ? S.crs : S.survey?.crs, to = crsSel.value === 'SAME' ? S.crs : crsSel.value;
     if (append && prev.length && from !== to && from !== 'LOCAL' && to !== 'LOCAL') {
-      const dE = from === 'TWD67' ? TWD67_DE : -TWD67_DE, dN = from === 'TWD67' ? TWD67_DN : -TWD67_DN;
-      base = prev.map(p => ({ ...p, E: p.E + dE, N: p.N + dN }));
+      const cv = from === 'TWD67' ? to97 : to67;
+      base = prev.map(p => { const [E, N] = cv(p.E, p.N); return { ...p, E, N }; });
     }
     S.survey = null;
     setSurvey(base.concat(out), append && prev.length ? [...(prevSrc || []), fileName] : [fileName], crsSel.value);
@@ -2029,6 +2033,7 @@ function bindPointer() {
       if (pending && pending.kind === 'point') {
         const sn = S.snap;
         let p = sn ? [sn.x, sn.y] : applyOrtho(toWorld(d.ax, d.ay), pending.opts.base);
+        p.free = !sn; p.fine = true;
         S.lastTap = p; msg(promptOf()); resolvePending(p);
       }
       drawOverlay();
@@ -2140,6 +2145,7 @@ function onClick(sx, sy, e, touch) {
     S.snap = snapPt;
     let p = snapPt ? [snapPt.x, snapPt.y] : toWorld(sx, sy);
     if (!snapPt) p = applyOrtho(p, pending.opts.base);
+    p.free = !snapPt;
     S.lastTap = touch ? p : null;
     msg(promptOf());
     resolvePending(p);
@@ -2760,7 +2766,7 @@ function optionsDialog() {
       <button class="btn" type="button" id="opClean" style="margin-top:6px">清除其他圖檔的資料</button>
       <div class="small muted" style="margin-top:4px">只清除「目前開啟的圖檔」以外的標註、測量點、校正、視圖與出圖清單；最近使用的圖檔清單不受影響。</div>
     </fieldset>`, `<button class="btn" data-ok>確定</button>`, { width: 440 });
-  const PFX = /^cadv:(mk|sv|cal|views|pub):(.*)$/;
+  const PFX = /^cadv:(mk|sv|cal|views|pub|org|unit|crs):(.*)$/;
   const cur = S.file ? S.file.name + ':' + S.file.size : null;
   const scan = () => {
     const files = new Map(); let bytes = 0;

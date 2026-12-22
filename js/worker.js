@@ -81,33 +81,112 @@ function collectStrings(root) {
   return refs;
 }
 
-function fixEncoding(db, mode) {
-  const refs = collectStrings({ t: db.tables, e: db.entities, l: db.objects?.LAYOUT || [] });
-  const cands = [];
-  for (const [o, k] of refs) {
-    const b = toBytes(o[k]);
-    if (b) cands.push([o, k, b]);
+// ---- 自己解碼：解析元件會照檔頭的 DWGCODEPAGE 解文字，但檔頭常常和內容不符
+// （台灣 AutoCAD 2007 以後存的 DXF 內容是 UTF-8，檔頭仍寫 ANSI_950），一旦解錯就無法還原。
+// 所以先把每個高位元組原封不動保留成 U+DC80–U+DCFF，整張圖讀完後再判斷編碼。
+const rawDecoder = {
+  encoding: 'raw',
+  decode(b) {
+    if (!(b instanceof Uint8Array)) b = ArrayBuffer.isView(b) ? new Uint8Array(b.buffer, b.byteOffset, b.byteLength) : new Uint8Array(b);
+    let n = b.length; while (n && b[n - 1] === 0) n--;
+    let s = '';
+    for (let i = 0; i < n; i++) { const c = b[i]; s += String.fromCharCode(c < 0x80 ? c : 0xDC00 + c); }
+    return s;
+  },
+};
+const RAW_RE = /[\uDC80-\uDCFF]/;
+const isHi = (c) => c >= 0xDC80 && c <= 0xDCFF;
+// 只含 ASCII 與原始位元組的連續片段 → 位元組；其餘（\U+、\M+ 已轉好的字）維持原樣
+function mapRaw(s, fn) {
+  if (!RAW_RE.test(s)) return s;
+  let out = '', i = 0;
+  while (i < s.length) {
+    let j = i; const ok = (c) => c < 0x80 || isHi(c);
+    if (!ok(s.charCodeAt(i))) { while (j < s.length && !ok(s.charCodeAt(j))) j++; out += s.slice(i, j); i = j; continue; }
+    while (j < s.length && ok(s.charCodeAt(j))) j++;
+    const b = new Uint8Array(j - i);
+    for (let k = i; k < j; k++) b[k - i] = s.charCodeAt(k) & 0xff;
+    out += fn(b); i = j;
   }
-  if (!cands.length || mode === 'none') return { used: cands.length ? 'none' : 'unicode', count: 0 };
-  let enc = mode;
-  if (mode === 'auto') {
-    const u8 = new TextDecoder('utf-8', { fatal: true });
-    let ok = 0, bad = 0;
-    for (const c of cands) { try { u8.decode(c[2]); ok++; } catch { bad++; } }
-    enc = bad === 0 || ok / (ok + bad) > 0.9 ? 'utf-8' : 'big5';
+  return out;
+}
+const strictDec = new Map(), looseDec = new Map();
+function decStrict(enc, b) {
+  if (!strictDec.has(enc)) strictDec.set(enc, new TextDecoder(enc, { fatal: true }));
+  try { return strictDec.get(enc).decode(b); } catch { return null; }
+}
+function decLoose(enc, b) {
+  if (!looseDec.has(enc)) looseDec.set(enc, new TextDecoder(enc));
+  return looseDec.get(enc).decode(b);
+}
+// 常用字比例：Big5 常用字首位元組 A4–C6；GB2312 一級字 B0–D7 且尾位元組 ≥ A1
+function cjkScore(b, st) {
+  for (let i = 0; i < b.length; i++) {
+    if (b[i] < 0x80) continue;
+    const h = b[i], l = b[i + 1];
+    if (l === undefined || l < 0x40 || l === 0x7f || l === 0xff || h === 0x80 || h === 0xff) { st.lone++; continue; }
+    st.pairs++;
+    if (h >= 0xA4 && h <= 0xC6 && (l <= 0x7e || l >= 0xA1)) st.big5++;
+    if (h >= 0xB0 && h <= 0xD7 && l >= 0xA1) st.gbk++;
+    if (h >= 0xA1 && h <= 0xA3) { st.big5 += l <= 0x7e || l >= 0xA1 ? 0.8 : 0; st.gbk += l >= 0xA1 ? 0.8 : 0; }
+    i++;
   }
-  let dec;
-  try { dec = new TextDecoder(enc); } catch { dec = new TextDecoder('utf-8'); enc = 'utf-8'; }
+}
+const CP_ENC = { 936: 'gbk', 950: 'big5', 932: 'shift_jis', 949: 'euc-kr' };
+function pickEncoding(list, declared) {
+  let u8ok = 0, u8bad = 0; const st = { pairs: 0, lone: 0, big5: 0, gbk: 0 };
+  const step = Math.max(1, Math.floor(list.length / 4000));
+  for (let i = 0; i < list.length; i += step) {
+    if (decStrict('utf-8', list[i]) !== null) u8ok++; else u8bad++;
+    cjkScore(list[i], st);
+  }
+  if (u8ok && u8ok / (u8ok + u8bad) > 0.8) return 'utf-8';
+  if (declared === 'shift_jis' || declared === 'euc-kr') return declared;
+  if (!st.pairs) return declared || 'windows-1252';
+  const b5 = st.big5 / st.pairs + (declared === 'big5' ? 0.1 : 0), gb = st.gbk / st.pairs + (declared === 'gbk' ? 0.1 : 0);
+  if (Math.max(b5, gb) < 0.45 && !declared) return 'windows-1252';
+  return gb > b5 ? 'gbk' : 'big5';
+}
+// 單一字串：主要編碼 → UTF-8 → 西文單一符號（°±Ø…）→ 仍有壞位元組時只讓壞掉的那個字變 □，其餘照常顯示
+function decodeOne(b, base, auto) {
+  let r = decStrict(base, b);
+  if (r !== null) return r;
+  if (auto) {
+    if (base !== 'utf-8') { r = decStrict('utf-8', b); if (r !== null) return r; }
+    else for (const e of ['big5', 'gbk']) { const st = { pairs: 0, lone: 0, big5: 0, gbk: 0 }; cjkScore(b, st); if (st.pairs && !st.lone && st[e] / st.pairs > 0.7) { r = decStrict(e, b); if (r !== null) return r; } }
+    let adj = false; for (let i = 1; i < b.length; i++) if (b[i] >= 0x80 && b[i - 1] >= 0x80) { adj = true; break; }
+    if (!adj) return decLoose('windows-1252', b);
+  }
+  return decLoose(base, b);
+}
+function fixEncoding(db, mode, codepage) {
+  const refs = collectStrings(db).filter(([o, k]) => RAW_RE.test(o[k]) || /[\x80-\xff\u0152-\u2122]/.test(o[k]));
+  const raw = [], uni = [];
+  for (const r of refs) (RAW_RE.test(r[0][r[1]]) ? raw : uni).push(r);
+  const auto = mode === 'auto';
+  let enc = mode === 'none' ? 'windows-1252' : mode;
+  if (auto) {
+    if (!raw.length) enc = 'unicode';
+    else { const list = []; for (const [o, k] of raw) mapRaw(o[k], (b) => { if (b.some(x => x >= 0x80)) list.push(b); return ''; }); enc = pickEncoding(list, CP_ENC[codepage] || null); }
+  }
+  const one = (s) => mapRaw(s, (b) => decodeOne(b, enc, auto));
   let n = 0;
-  for (const [o, k, b] of cands) {
-    const s = dec.decode(b);
-    if (s.indexOf('�') < 0) { o[k] = s; n++; }
+  for (const [o, k] of raw) { o[k] = one(o[k]); n++; }
+  // 圖檔本身已存成亂碼（Big5 被當成西文存進 Unicode 檔）→ 還原
+  for (const [o, k] of uni) {
+    if (mode === 'none') break;
+    const b = toBytes(o[k]); if (!b) continue;
+    if (!auto) { const r = decStrict(enc, b); if (r !== null) { o[k] = r; n++; } continue; }
+    const st = { pairs: 0, lone: 0, big5: 0, gbk: 0 }; cjkScore(b, st);
+    if (st.pairs < 2 || st.lone) continue;
+    const u8 = decStrict('utf-8', b);
+    if (u8 !== null) { o[k] = u8; n++; } else if (st.big5 / st.pairs >= 0.8) { const r = decStrict('big5', b); if (r !== null) { o[k] = r; n++; } }
   }
-  return { used: enc, count: n };
+  return { used: mode === 'none' ? 'none' : enc, count: n, one };
 }
 
 // DXF 的「關閉」圖層以負的顏色碼記錄，解析元件會遺失這個資訊，這裡直接讀 TABLES 補回
-function fixDxfLayerState(buf, db, enc) {
+function fixDxfLayerState(buf, db, one) {
   const u8 = new Uint8Array(buf);
   if (u8.length > 22 && String.fromCharCode(...u8.subarray(0, 18)) === 'AutoCAD Binary DXF') return;
   const limit = Math.min(u8.length, 60 * 1024 * 1024);
@@ -117,11 +196,8 @@ function fixDxfLayerState(buf, db, enc) {
   const lines = text.split(/\r?\n/);
   const states = new Map();
   let inLayerTable = false, cur = null;
-  const dec = (s) => {
-    const b = toBytes(s);
-    if (!b || enc === 'none' || enc === 'unicode') return s;
-    try { const r = new TextDecoder(enc).decode(b); return r.includes('\uFFFD') ? s : r; } catch { return s; }
-  };
+  // 名稱用和圖面相同的方式解碼，才對得上
+  const dec = (s) => { const b = toBytes(s); return b ? one(rawDecoder.decode(b)) : s; };
   for (let i = 0; i + 1 < lines.length; i += 2) {
     const code = lines[i].trim(), val = lines[i + 1];
     if (code === '0') {
@@ -196,6 +272,14 @@ function binaryDxfToText(buf) {
   for (const b of out) { res.set(b, o); o += b.length; }
   return res.buffer;
 }
+// 圖檔目前的使用者座標系統（UCS）；與世界座標相同時回傳 null
+function ucsOf(H) {
+  const o = H?.UCSORG, x = H?.UCSXDIR;
+  if (!o || !x || !isFinite(o.x) || !isFinite(x.x)) return null;
+  const a = Math.atan2(x.y, x.x);
+  if (Math.hypot(o.x, o.y) < 1e-9 && Math.abs(a) < 1e-9) return null;
+  return { x: o.x, y: o.y, a };
+}
 async function openFile(buf, name, encoding) {
   progress('載入解析元件…');
   const lib = await getLib();
@@ -215,19 +299,21 @@ async function openFile(buf, name, encoding) {
   let version = '';
   try { version = lib.dwg_get_version_type(ptr)?.name || ''; } catch { }
   progress('整理圖面資料…');
+  // 不讓解析元件依檔頭解碼（見 rawDecoder）
+  Object.defineProperty(lib, 'decoder', { configurable: true, get: () => rawDecoder, set() { } });
+  let codepage = 0;
+  try { codepage = { 23: 950, 41: 950, 31: 936, 39: 936, 22: 932, 38: 932, 24: 949, 40: 949 }[lib.dwg_get_codepage(ptr)] || 0; } catch { }
   const db = lib.convert(ptr);
   try { lib.dwg_free(ptr); } catch { }
   const tParse = performance.now() - t0;
   progress('處理中文編碼…');
-  // R2007 以後的 DWG 文字本身就是 Unicode，自動模式不再轉碼
-  const unicodeDwg = isDwg && /^AC10(2[1-9]|3\d)/.test(magic);
-  const encInfo = (encoding === 'auto' && unicodeDwg) ? { used: 'unicode', count: 0 } : fixEncoding(db, encoding);
-  if (!isDwg) { try { fixDxfLayerState(buf, db, encInfo.used); } catch { } }
+  const encInfo = fixEncoding(db, encoding, codepage);
+  if (!isDwg) { try { fixDxfLayerState(buf, db, encInfo.one); } catch { } }
   progress('建立圖形…');
   const built = build(db);
   built.data.info = {
     name, isDwg, version, encoding: encInfo.used, tParse: Math.round(tParse),
-    insunits: db.header.INSUNITS ?? 0, codepage: db.header.DWGCODEPAGE || '',
+    insunits: db.header.INSUNITS ?? 0, codepage: db.header.DWGCODEPAGE || (codepage ? 'ANSI_' + codepage : ''), ucs: ucsOf(db.header),
   };
   return built;
 }
@@ -291,10 +377,10 @@ function build(db) {
 
   // 輸出緩衝
   // （每個圖面集合——模型、各配置——各自一組，由 runSet 重設）
-  let pts, pk, pl, pc, plt, pls, plw, ps, pn, pf, pe, pcx, pcy, prs, prn, rings, texts, ents;
+  let pts, pk, pl, pc, plt, pls, plw, ps, pn, pf, pe, pcx, pcy, prs, prn, rings, texts, ents, pvs, pvi, ins;
   const resetBuffers = () => {
     pts = []; pk = []; pl = []; pc = []; plt = []; pls = []; plw = []; ps = []; pn = []; pf = []; pe = [];
-    pcx = []; pcy = []; prs = []; prn = []; rings = []; texts = []; ents = [];
+    pcx = []; pcy = []; prs = []; prn = []; rings = []; texts = []; ents = []; pvs = []; pvi = []; ins = [];
   };
   const blockCount = new Map();
   let countBlocks = true;
@@ -345,6 +431,7 @@ function build(db) {
   function addPoly(local, closed, M, st, opts = {}) {
     const n = local.length / 2;
     if (n < 1) return;
+    if (opts.vi) { pvs.push(pk.length, pvi.length, opts.vi.length); for (const q of opts.vi) pvi.push(q); }
     const start = pts.length / 2;
     for (let i = 0; i < local.length; i += 2) {
       const x = local[i], y = local[i + 1];
@@ -403,7 +490,7 @@ function build(db) {
     const cx = (x1 + x2) / 2 - dy / d * h, cy = (y1 + y2) / 2 + dx / d * h;
     const a0 = Math.atan2(y1 - cy, x1 - cx);
     const rr = Math.hypot(x1 - cx, y1 - cy);
-    const n = Math.max(2, Math.ceil(Math.abs(th) / (Math.PI * 2) * 360));
+    const n = Math.max(1, Math.ceil(Math.abs(th) / (Math.PI * 2) * 180)) * 2; // 偶數段：中間點就是弧的中點
     for (let i = 1; i < n; i++) {
       const a = a0 + th * i / n;
       out.push(cx + rr * Math.cos(a), cy + rr * Math.sin(a));
@@ -426,15 +513,16 @@ function build(db) {
     const seg = 0.5 * r * r * (Math.abs(th) - Math.sin(Math.abs(th)));
     return Math.sign(th) * seg;
   }
-  function vertsPath(verts, closed) {
+  function vertsPath(verts, closed, vi) { // vi：記下每個真正頂點在折線中的位置（鎖點用）
     const out = [];
     if (!verts.length) return out;
-    out.push(verts[0].x, verts[0].y);
+    out.push(verts[0].x, verts[0].y); if (vi) vi.push(0);
     const n = verts.length;
     const last = closed ? n : n - 1;
     for (let i = 0; i < last; i++) {
       const a = verts[i], b = verts[(i + 1) % n];
       bulgePts(a.x, a.y, b.x, b.y, a.bulge || 0, out);
+      if (vi) vi.push(out.length / 2 - 1);
     }
     return out;
   }
@@ -522,6 +610,7 @@ function build(db) {
   function plainText(s) {
     if (!s) return '';
     s = s.replace(/\\U\+([0-9A-Fa-f]{4})/g, (m, h) => String.fromCharCode(parseInt(h, 16)));
+    s = s.replace(/\^([IJM ])/g, (m, c) => c === ' ' ? '^' : c === 'M' ? '' : ' ');
     s = s.replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%[uUoOkK]/g, '').replace(/%%(\d{3})/g, (m, d) => String.fromCharCode(+d)).replace(/%%%/g, '%');
     return s;
   }
@@ -771,7 +860,7 @@ function build(db) {
           }
           for (const r of rings2) addFill([r], M2, st);
         }
-        addPoly(vertsPath(v, closed), closed, M2, st, { real: !v.some(q => q.bulge) });
+        { const vi = v.some(q => q.bulge) ? [] : null; addPoly(vertsPath(v, closed, vi), closed, M2, st, { real: !vi, vi }); }
         break;
       }
       case 'POLYLINE2D': case 'POLYLINE3D': case 'POLYLINE': {
@@ -786,7 +875,7 @@ function build(db) {
           break;
         }
         const vv = v.map(q => ({ x: q.x, y: q.y, bulge: t === 'POLYLINE3D' ? 0 : (q.bulge || 0) }));
-        if (vv.length) addPoly(vertsPath(vv, closed), closed, M2, st, { real: !vv.some(q => q.bulge) });
+        if (vv.length) { const vi = vv.some(q => q.bulge) ? [] : null; addPoly(vertsPath(vv, closed, vi), closed, M2, st, { real: !vi, vi }); }
         break;
       }
       case 'CIRCLE': {
@@ -1049,6 +1138,7 @@ function build(db) {
       }
       try { emit(e, ID, top, 0); } catch (err) { /* 單一物件失敗不影響整張圖 */ }
       if (pk.length === before && texts.length === beforeT) { skipped.set(e.type || '?', (skipped.get(e.type || '?') || 0) + 1); continue; }
+      if (e.type === 'INSERT' && e.insertionPoint) { const q = apply(ocs(e, ID), e.insertionPoint.x, e.insertionPoint.y); ins.push(q[0], q[1], st.li); }
       const info = entInfo(e, st);
       if ((e.type === 'SPLINE' || e.type === 'ELLIPSE') && info.p.len == null) {
         let l = 0;
@@ -1096,6 +1186,7 @@ function build(db) {
     const CX = new Float64Array(pcx), CY = new Float64Array(pcy);
     for (let i = 0; i < n; i++) { CX[i] -= ox; CY[i] -= oy; }
     for (const t of texts) { t.x -= ox; t.y -= oy; t.bb[0] -= ox; t.bb[1] -= oy; t.bb[2] -= ox; t.bb[3] -= oy; }
+    const INS = new Float64Array(ins); for (let i = 0; i < INS.length; i += 3) { INS[i] -= ox; INS[i + 1] -= oy; }
     for (const v of viewports) { v.c[0] -= ox; v.c[1] -= oy; }
     const set = {
       pts: P, pk: new Uint8Array(pk), pl: new Int32Array(pl), pc: new Int32Array(pc), plt: new Int32Array(plt),
@@ -1103,6 +1194,7 @@ function build(db) {
       pf: new Uint8Array(pf), pe: new Int32Array(pe), pb, pcx: CX, pcy: CY, prs: new Int32Array(prs), prn: new Int32Array(prn),
       rings: new Int32Array(rings), texts, ents, skipped: [...skipped.entries()].sort((a, b) => b[1] - a[1]),
       origin: [ox, oy], ext: [ext[0] - ox, ext[1] - oy, ext[2] - ox, ext[3] - oy], viewports,
+      pvs: new Int32Array(pvs), pvi: new Int32Array(pvi), ins: INS,
     };
     const transfer = [P.buffer, pb.buffer, CX.buffer, CY.buffer, set.pk.buffer, set.pl.buffer, set.pc.buffer, set.plt.buffer, set.pls.buffer, set.plw.buffer, set.ps.buffer, set.pn.buffer, set.pf.buffer, set.pe.buffer, set.prs.buffer, set.prn.buffer, set.rings.buffer];
     return { set, transfer, total };

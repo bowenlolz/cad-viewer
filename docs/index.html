@@ -377,7 +377,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <p>狀態列單位旁會顯示這張圖的座標系統，例如「TWD97?」——問號表示是工具<b>自動推測</b>的。TWD97 與 TWD67 的座標數值範圍幾乎一樣，單看數字無法分辨，請點它（或「測量 → 座標系統」）確認：</p>
 <ul>
 <li><b>TWD97</b>：近年的圖、RTK、手機 GPS 都是這個。</li>
-<li><b>TWD67</b>：舊圖、舊地籍圖。設成 TWD67 後，GPS 位置與 TWD97 的 RTK 點會自動換算後疊上（東 −828.6 m、北 +206.9 m，誤差約數公尺）。</li>
+<li><b>TWD67</b>：舊圖、舊地籍圖。設成 TWD67 後，GPS 位置與 TWD97 的 RTK 點會自動換算後疊上（東約 −828 m、北約 +206 m，四參數換算，誤差約 2 m）。</li>
 <li><b>局部座標</b>：原點自訂的圖，無法套 GPS。</li>
 </ul>
 <p>開「我的位置」或匯入 RTK 點時，如果照目前設定落不到圖上、換成另一個系統卻剛好落在圖上，工具會跳出提醒，一鍵切換。座標系統視窗也會檢查<b>圖面單位</b>：例如座標要換成 m 才像台灣座標、目前卻設成 mm，會提示修正。座標系統與單位都會跟著圖檔記住。</p>
@@ -504,11 +504,13 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <li>字型以系統字型代替 AutoCAD 的 SHX 字型，字寬可能略有差異。</li>
 <li>經緯度與 GPS 只支援 TWD97 TM2（中央經線 121°）。</li>
 <li>需要較新的瀏覽器：iOS / iPadOS 15 以上的 Safari、近期版本的 Chrome / Edge。</li>
+<li><b>點位和 AutoCAD 數字不同？</b>依序檢查：①狀態列單位是不是 m；②圖檔有沒有設 UCS（開檔時會提醒，AutoCAD 顯示的是 UCS 座標，本工具是世界座標，點位訊息兩種都列）；③點位後面有沒有「沒有鎖到端點」的提醒，有的話是手點的概略位置。手機 GPS 本身約 ±3～10 m。</li>
+<li><b>中文亂碼</b>：會自動判斷 UTF-8、Big5、GBK（不受檔頭標示錯誤影響）。若仍有大片亂碼，在狀態列或「設定」手動切換編碼。造字與罕用字會顯示成方框。</li>
 </ul>
 <p>原始碼：<a href="https://github.com/bowenlolz/cad-viewer">github.com/bowenlolz/cad-viewer</a>（GPL-3.0）。DWG 解析使用 libredwg-web。</p>
 </section>
 
-<footer>CAD 看圖 1.8.1 使用說明　·　<a href="../">開啟 CAD 看圖</a>　·　<a href="https://github.com/bowenlolz/cad-viewer">GitHub</a></footer>
+<footer>CAD 看圖 1.8.2 使用說明　·　<a href="../">開啟 CAD 看圖</a>　·　<a href="https://github.com/bowenlolz/cad-viewer">GitHub</a></footer>
 </main>
 </div>
 
