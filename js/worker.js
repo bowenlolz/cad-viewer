@@ -332,6 +332,14 @@ function lwValue(v) {
 function build(db) {
   const H = db.header || {};
   const LTSCALE = H.LTSCALE || 1;
+  // 每公尺多少圖面單位（只用來決定弧線切多細）：座標像台灣 TM2 就以座標為準，否則看檔頭
+  const perM = (() => {
+    const a = H.EXTMIN, b = H.EXTMAX;
+    if (a && b) for (const k of [1, 1000, 100]) for (const p of [a, b]) { const E = p.x / k, N = p.y / k; if (E > 140000 && E < 360000 && N > 2400000 && N < 2820000) return k; }
+    return { 1: 39.37, 2: 3.2808, 4: 1000, 5: 100, 6: 1 }[H.INSUNITS] || 1;
+  })();
+  // 弧線一整圈切幾段：弦與弧的最大距離約 0.5 mm（大半徑彎道才加密，小弧維持 360）
+  const arcDiv = (r) => Math.max(360, Math.min(2880, Math.ceil(2 * Math.PI / Math.sqrt(0.004 / Math.max(1e-9, Math.abs(r) / perM)))));
   // 圖層
   const layers = [];
   const layerIdx = new Map();
@@ -473,7 +481,7 @@ function build(db) {
     if (sweep > Math.PI * 2 + 1e-9) sweep = Math.PI * 2;
     // 圓用 128 段；弧（管線彎段常用）用較細的 360 段，沿線量測誤差約 1 mm / 40 m
     const full = sweep > Math.PI * 2 - 1e-9;
-    const n = Math.max(4, Math.ceil(sweep / (Math.PI * 2) * (full ? 128 : 360)));
+    const n = Math.max(4, Math.ceil(sweep / (Math.PI * 2) * (full ? 128 : arcDiv(r))));
     for (let i = 0; i <= n; i++) {
       const a = ccw ? a0 + sweep * i / n : a0 - sweep * i / n;
       out.push(cx + r * Math.cos(a), cy + r * Math.sin(a));
@@ -490,7 +498,7 @@ function build(db) {
     const cx = (x1 + x2) / 2 - dy / d * h, cy = (y1 + y2) / 2 + dx / d * h;
     const a0 = Math.atan2(y1 - cy, x1 - cx);
     const rr = Math.hypot(x1 - cx, y1 - cy);
-    const n = Math.max(1, Math.ceil(Math.abs(th) / (Math.PI * 2) * 180)) * 2; // 偶數段：中間點就是弧的中點
+    const n = Math.max(1, Math.ceil(Math.abs(th) / (Math.PI * 2) * arcDiv(rr) / 2)) * 2; // 偶數段：中間點就是弧的中點
     for (let i = 1; i < n; i++) {
       const a = a0 + th * i / n;
       out.push(cx + rr * Math.cos(a), cy + rr * Math.sin(a));
@@ -530,13 +538,14 @@ function build(db) {
     let len = 0, area = 0;
     const n = verts.length;
     const last = closed ? n : n - 1;
+    const X0 = n ? verts[0].x : 0, Y0 = n ? verts[0].y : 0; // 以第一點為原點，避免大座標相減損失精度
     for (let i = 0; i < last; i++) {
       const a = verts[i], b = verts[(i + 1) % n];
       len += bulgeLen(a.x, a.y, b.x, b.y, a.bulge || 0);
     }
     for (let i = 0; i < n; i++) {
       const a = verts[i], b = verts[(i + 1) % n];
-      area += a.x * b.y - b.x * a.y;
+      area += (a.x - X0) * (b.y - Y0) - (b.x - X0) * (a.y - Y0);
       area += 2 * bulgeSegArea(a.x, a.y, b.x, b.y, a.bulge || 0);
     }
     return { len, area: Math.abs(area / 2) };
@@ -546,7 +555,7 @@ function build(db) {
     let sweep = t1 - t0;
     while (sweep <= 1e-12) sweep += Math.PI * 2;
     if (sweep > Math.PI * 2 + 1e-9) sweep = Math.PI * 2;
-    const n = Math.max(8, Math.ceil(sweep / (Math.PI * 2) * 128));
+    const n = Math.max(4, Math.ceil(sweep / (Math.PI * 2) * 180)) * 2;
     const nx = -my * ratio, ny = mx * ratio;
     for (let i = 0; i <= n; i++) {
       const t = t0 + sweep * i / n;
@@ -844,7 +853,7 @@ function build(db) {
       }
       case 'LWPOLYLINE': {
         const M2 = ocs(e, M);
-        const closed = !!(e.flag & 1) || !!(e.flag & 512);
+        const closed = !!(e.flag & 512); // 解析元件：1 = 有鏡射方向（不是封閉）、512 = 封閉
         const v = e.vertices || [];
         if (v.length === 1) { addPoly([v[0].x, v[0].y], false, M2, st, { kind: 3 }); break; }
         const w = e.constantWidth || 0;
@@ -902,7 +911,7 @@ function build(db) {
         let p = null;
         if (cps.length >= 2 && e.knots && e.knots.length) {
           const w = e.weights && e.weights.length === cps.length ? e.weights : cps.map(c => c.weight ?? 1);
-          p = nurbs(e.degree || 3, e.knots, cps, w, Math.max(32, cps.length * 10));
+          p = nurbs(e.degree || 3, e.knots, cps, w, Math.max(48, cps.length * 20));
         }
         if (!p && e.fitPoints && e.fitPoints.length >= 2) p = catmull(e.fitPoints, !!(e.flag & 1));
         if (!p && cps.length >= 2) { p = []; for (const c of cps) p.push(c.x, c.y); }
@@ -1071,13 +1080,14 @@ function build(db) {
       }
       case 'LWPOLYLINE': case 'POLYLINE2D': case 'POLYLINE3D': {
         const v = e.vertices || [];
-        const closed = !!(e.flag & 1) || (e.type === 'LWPOLYLINE' && !!(e.flag & 512));
+        const closed = e.type === 'LWPOLYLINE' ? !!(e.flag & 512) : !!(e.flag & 1);
         const r = vertsLenArea(v.map(q => ({ x: q.x, y: q.y, bulge: e.type === 'POLYLINE3D' ? 0 : q.bulge })), closed);
         p.nv = v.length; p.closed = closed; p.len = r.len; p.area = r.area;
         if (e.constantWidth) p.width = e.constantWidth;
         break;
       }
-      case 'ELLIPSE': p.center = pt(e.center); p.major = Math.hypot(e.majorAxisEndPoint.x, e.majorAxisEndPoint.y); p.minor = p.major * e.axisRatio; break;
+      case 'ELLIPSE': p.center = pt(e.center); p.major = Math.hypot(e.majorAxisEndPoint.x, e.majorAxisEndPoint.y); p.minor = p.major * e.axisRatio;
+        { const sw = Math.abs((e.endAngle ?? Math.PI * 2) - (e.startAngle ?? 0)); if (sw < 1e-9 || Math.abs(sw - Math.PI * 2) < 1e-6) p.area = Math.PI * p.major * p.minor; } break;
       case 'SPLINE': p.ncp = (e.controlPoints || []).length; p.nfp = (e.fitPoints || []).length; p.deg = e.degree; break;
       case 'TEXT': p.text = plainText(e.text); p.h = e.textHeight; p.rot = (e.rotation || 0) * DEG; p.style = e.styleName; p.pos = pt(e.startPoint); break;
       case 'MTEXT': p.text = mtextPlain(e.text); p.h = e.textHeight; p.rot = (e.rotation || 0) * DEG; p.style = e.styleName; p.pos = pt(e.insertionPoint); break;
@@ -1141,10 +1151,14 @@ function build(db) {
       if (e.type === 'INSERT' && e.insertionPoint) { const q = apply(ocs(e, ID), e.insertionPoint.x, e.insertionPoint.y); ins.push(q[0], q[1], st.li); }
       const info = entInfo(e, st);
       if ((e.type === 'SPLINE' || e.type === 'ELLIPSE') && info.p.len == null) {
+        // 折線長一定比曲線短；用全部取樣點與隔點取樣兩個長度外推（Richardson），誤差可小好幾個數量級
         let l = 0;
+        const seg = (a, b) => Math.hypot(pts[2 * b] - pts[2 * a], pts[2 * b + 1] - pts[2 * a + 1]);
         for (let k = before; k < pk.length; k++) {
-          const s0 = ps[k], n0 = pn[k];
-          for (let j = 1; j < n0; j++) l += Math.hypot(pts[2 * (s0 + j)] - pts[2 * (s0 + j - 1)], pts[2 * (s0 + j) + 1] - pts[2 * (s0 + j - 1) + 1]);
+          const s0 = ps[k], n0 = pn[k]; let fine = 0, half = 0;
+          for (let j = 1; j < n0; j++) fine += seg(s0 + j - 1, s0 + j);
+          for (let j = 2; j < n0; j += 2) half += seg(s0 + j - 2, s0 + j);
+          l += n0 > 8 && n0 % 2 === 1 ? fine + (fine - half) / 3 : fine;
         }
         info.p.len = l;
       }

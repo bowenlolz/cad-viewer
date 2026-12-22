@@ -474,7 +474,7 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   if (!w) location.href = url;
 }, false);
 def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '1.8.2'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.8.3'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -569,9 +569,30 @@ function pathOfPrim(i) {
   const pts = [];
   for (let j = 0; j < n; j++) pts.push([P[2 * (s0 + j)], P[2 * (s0 + j) + 1]]);
   if (D.pf[i] & 1) pts.push(pts[0]);
+  // 哪幾段是弧：記下圓心與半徑，里程、偏距、長度都用真正的圓弧計算（不是折線近似）
+  const arcs = [], at = new Array(pts.length).fill(null);
+  const addArc = (a, b) => {
+    const m = a + ((b - a) >> 1), cc = circleFrom3(pts[a], pts[m], pts[b]);
+    if (!cc || !isFinite(cc[2])) return;
+    const cr = (pts[m][0] - pts[a][0]) * (pts[b][1] - pts[a][1]) - (pts[m][1] - pts[a][1]) * (pts[b][0] - pts[a][0]);
+    const A = { a, b, c: [cc[0], cc[1]], r: cc[2], sg: cr >= 0 ? 1 : -1, a0: Math.atan2(pts[a][1] - cc[1], pts[a][0] - cc[0]) };
+    A.sw = sweepOf(A, pts[b]) || Math.PI * 2;
+    arcs.push(A); for (let j = a + 1; j <= b; j++) at[j] = A;
+  };
+  const pv = D.pvOf && D.pvOf.get(i);
+  if (pv) for (let q = 0; q + 1 < pv[1]; q++) { const a = D.pvi[pv[0] + q], b = D.pvi[pv[0] + q + 1]; if (b - a > 1) addArc(a, b); }
+  else if (D.ents[D.pe[i]]?.t === 'ARC' && n > 4) addArc(0, n - 1);
   const cum = [0];
-  for (let j = 1; j < pts.length; j++) cum.push(cum[j - 1] + Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]));
-  return { pts, cum };
+  for (let j = 1; j < pts.length; j++) {
+    const A = at[j];
+    cum.push(A ? cum[A.a] + A.r * A.sw * (j - A.a) / (A.b - A.a) : cum[j - 1] + Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]));
+  }
+  return { pts, cum, arcs, at };
+}
+// 從弧起點沿行進方向到點 p 的圓心角（0～2π）
+function sweepOf(A, p) {
+  const d = A.sg * (Math.atan2(p[1] - A.c[1], p[0] - A.c[0]) - A.a0), T = Math.PI * 2;
+  return ((d % T) + T) % T;
 }
 function projectPath(path, p) {
   let best = { d: Infinity, s: 0, q: path.pts[0] };
@@ -581,7 +602,15 @@ function projectPath(path, p) {
     let t = l2 ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
     const q = [a[0] + t * dx, a[1] + t * dy];
     const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
-    if (d < best.d) best = { d, s: path.cum[j - 1] + t * Math.sqrt(l2), q, j, dir: [dx, dy] };
+    if (d < best.d) best = { d, s: path.cum[j - 1] + t * (path.cum[j] - path.cum[j - 1]), q, j, dir: [dx, dy] };
+  }
+  const A = path.at && path.at[best.j];
+  if (A) {
+    const w = sweepOf(A, p), h = Math.hypot(p[0] - A.c[0], p[1] - A.c[1]);
+    if (w <= A.sw && h > 1e-12) {
+      const u = [(p[0] - A.c[0]) / h, (p[1] - A.c[1]) / h];
+      best = { d: Math.abs(h - A.r), s: path.cum[A.a] + A.r * w, q: [A.c[0] + u[0] * A.r, A.c[1] + u[1] * A.r], j: best.j, dir: [-u[1] * A.sg, u[0] * A.sg] };
+    }
   }
   return best;
 }
@@ -591,6 +620,8 @@ function subPath(path, s1, s2) {
   const at = (s) => {
     for (let j = 1; j < path.pts.length; j++) if (s <= path.cum[j] + 1e-12) {
       const seg = path.cum[j] - path.cum[j - 1]; const t = seg ? (s - path.cum[j - 1]) / seg : 0;
+      const A = path.at && path.at[j];
+      if (A) { const g = A.a0 + A.sg * (s - path.cum[A.a]) / A.r; return [A.c[0] + A.r * Math.cos(g), A.c[1] + A.r * Math.sin(g)]; }
       const a = path.pts[j - 1], b = path.pts[j]; return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
     }
     return path.pts[path.pts.length - 1];
@@ -969,7 +1000,7 @@ function packOf(includeDrawing) {
   const fk = S.file.name + ':' + S.file.size;
   const views = A.store.get('views:' + fk, []).filter(v => v.layout == null).map(v => ({ ...v, cx: v.cx + ox, cy: v.cy + oy }));
   const pub = (A.store.get('pub:' + fk, []) || []).filter(p => p.kind === 'model').map(p => ({ ...p, cx: p.cx + ox, cy: p.cy + oy }));
-  const sta = D.sta ? { pts: D.sta.path.pts.map(absPt), s0: D.sta.s0, rev: !!D.sta.rev } : null;
+  const sta = D.sta ? { pts: D.sta.path.pts.map(absPt), arcs: (D.sta.path.arcs || []).map(A => ({ ...A, c: absPt(A.c) })), s0: D.sta.s0, rev: !!D.sta.rev } : null;
   const sv = S.survey ? { pts: S.survey.pts.map(p => [p.id, p.E, p.N, p.z ?? null, p.code || '']), hidden: S.survey.hidden, src: S.survey.src, crs: S.survey.crs || 'SAME' } : null;
   return {
     type: PACK_TYPE, v: 1, created: new Date().toISOString(), by: 'CAD 看圖',
@@ -1053,8 +1084,10 @@ function applyPack(P, who) {
     }
     if (P.sta && P.sta.pts?.length > 1) {
       const pts = P.sta.pts.map(relPt).map(p => [p[0], p[1]]);
-      const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-      D.sta = { e: -1, path: { pts, cum }, total: cum[cum.length - 1], s0: P.sta.s0 || 0, rev: !!P.sta.rev };
+      const arcs = (P.sta.arcs || []).map(A => ({ ...A, c: relPt(A.c), r: A.r * k })), at = new Array(pts.length).fill(null);
+      for (const A of arcs) for (let j = A.a + 1; j <= A.b; j++) at[j] = A;
+      const cum = [0]; for (let i = 1; i < pts.length; i++) { const A = at[i]; cum.push(A ? cum[A.a] + A.r * A.sw * (i - A.a) / (A.b - A.a) : cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])); }
+      D.sta = { e: -1, path: { pts, cum, arcs, at }, total: cum[cum.length - 1], s0: P.sta.s0 || 0, rev: !!P.sta.rev };
     }
     if (S.file) {
       const fk = S.file.name + ':' + S.file.size;
@@ -2731,7 +2764,7 @@ function statsDialog(sel) {
     r.n++;
     r.types.set(E.t, (r.types.get(E.t) || 0) + 1);
     if (E.p?.len) r.len += E.p.len;
-    if (E.p?.area && (E.p.closed || E.t === 'CIRCLE' || E.t === 'HATCH')) r.area += E.p.area;
+    if (E.p?.area && (E.p.closed || E.t === 'CIRCLE' || E.t === 'HATCH' || E.t === 'ELLIPSE')) r.area += E.p.area;
   }
   const k = LENK();
   const list = [...by.entries()].sort((a, b) => b[1].len - a[1].len);

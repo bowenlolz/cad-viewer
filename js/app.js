@@ -131,7 +131,11 @@ export const isTWD97 = (Em, Nm) => Em > 140000 && Em < 360000 && Nm > 2400000 &&
 // TWD67 ↔ TWD97（TM2 121°）：平移＋縮放旋轉四參數，全台誤差約 2 m 以內（固定平移量在南北兩端會多差 2～3 m）
 const K67A = 0.00001549, K67B = 0.000006521;
 export const to97 = (E, N) => [E + 807.8 + K67A * E + K67B * N, N - 248.6 + K67A * N + K67B * E];
-export const to67 = (E, N) => [E - 807.8 - K67A * E - K67B * N, N + 248.6 - K67A * N - K67B * E];
+export const to67 = (E, N) => { // 反算：疊代到與 to97 完全互逆
+  let e = E - 807.8 - K67A * E - K67B * N, n = N + 248.6 - K67A * N - K67B * E;
+  for (let i = 0; i < 3; i++) { const [E2, N2] = to97(e, n); e += E - E2; n += N - N2; }
+  return [e, n];
+};
 export const CRS_NAME = { TWD97: 'TWD97', TWD67: 'TWD67', LOCAL: '局部座標' };
 // 將某座標系統的 E、N（公尺）換成圖面座標系統的 E、N（公尺）
 export function crsToDraw(E, N, from) {
