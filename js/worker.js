@@ -2,6 +2,7 @@
 import { LibreDwg, Dwg_File_Type } from '../vendor/libredwg/dist/libredwg-web.js';
 import createModule from '../vendor/libredwg/wasm/libredwg-web.js';
 import { ACI } from './aci.js';
+import { DxfDoc, readTags, get, getN } from './dxfdoc.js';
 
 let libPromise = null;
 function getLib() {
@@ -31,10 +32,14 @@ self.onmessage = async (ev) => {
       post('result', { id: m.id, res: res.data }, res.transfer);
     } else if (m.type === 'dxfout') {
       progress('轉換 DXF 中…');
-      const lib = await getLib();
-      const out = lib.dwg_write_dxf(m.buf);
-      if (!out) throw new Error('DWG 轉 DXF 失敗');
-      const copy = new Uint8Array(out);
+      let copy;
+      if (isBinaryDxf(m.buf)) copy = new Uint8Array(binaryDxfToText(m.buf));
+      else {
+        const lib = await getLib();
+        const out = lib.dwg_write_dxf(m.buf);
+        if (!out) throw new Error('DWG 轉 DXF 失敗');
+        copy = fixEmbedded(new Uint8Array(out), true).slice();
+      }
       post('dxf', { id: m.id, bytes: copy }, [copy.buffer]);
     }
   } catch (err) {
@@ -280,6 +285,60 @@ function ucsOf(H) {
   if (Math.hypot(o.x, o.y) < 1e-9 && Math.abs(a) < 1e-9) return null;
   return { x: o.x, y: o.y, a };
 }
+// 2018 版起，多行文字後面會多附一段「Embedded Object」（10＝文字方向、11＝插入點），解析元件會誤當成文字本身的
+// 插入點，文字跑到原點附近。讀檔前把這段拿掉（本文前半已有完整資料）。
+// out＝true：函式庫自己輸出的 DXF 這段 10/11 寫反了；沒有分欄的整段拿掉，有分欄的改回正確順序。
+function fixEmbedded(u8, out = false) {
+  const n = u8.length, KEY = 'Embedded Object'; let parts = null, last = 0, type = '';
+  const eol = (p) => { while (p < n && u8[p] !== 10) p++; return p; };
+  const str = (a, b) => { let s = ''; for (let i = a; i < b; i++) s += String.fromCharCode(u8[i]); return s.trim(); };
+  for (let i = u8.indexOf(69); i >= 0 && i < n; i = u8.indexOf(69, i + 1)) { // 'E'
+    if (u8[i + 1] !== 109 || u8[i + 9] !== 79) continue;
+    let ok = true; for (let k = 0; k < KEY.length; k++) if (u8[i + k] !== KEY.charCodeAt(k)) { ok = false; break; }
+    if (!ok) continue;
+    let a = i - 1; while (a > 0 && u8[a] !== 10) a--; a--; while (a >= 0 && u8[a] !== 10) a--; a++; // 101 那一行開頭
+    if (str(a, eol(a)) !== '101') continue;
+    // 往前找這個物件的類型與本文的對齊
+    let q = a, attach = '1'; type = '';
+    for (let g = 0; g < 4000 && q > 0; g++) { // 一次退兩行
+      let v = q - 1, s = v; while (s > 0 && u8[s - 1] !== 10) s--; const val = str(s, v); let c1 = s - 1, c0 = c1; while (c0 > 0 && u8[c0 - 1] !== 10) c0--;
+      const code = str(c0, c1); q = c0; if (code === '71') attach = val; if (code === '0') { type = val; break; }
+    }
+    if (type !== 'MTEXT') continue;
+    let e = eol(i) + 1; const tags = [];
+    while (e < n) { const l = eol(e), v = eol(l + 1), c = parseInt(str(e, l), 10); if (c === 0 || c >= 1000 || Number.isNaN(c)) break; tags.push([c, str(l + 1, v)]); e = v + 1; }
+    (parts ||= []).push(u8.subarray(last, a)); last = e;
+    if (out && tags.some(t => t[0] === 71 && t[1] !== '0')) {
+      const sw = { 10: 11, 20: 21, 30: 31, 11: 10, 21: 20, 31: 30 };
+      const P = tags.filter(t => t[0] in sw).map(t => [sw[t[0]], t[1]]).sort((x, y) => x[0] % 10 - y[0] % 10 || 0);
+      const by = (c) => P.find(t => t[0] === c);
+      const seq = [[101, KEY], [70, attach], by(10), by(20), by(30), by(11), by(21), by(31), ...tags.filter(t => !(t[0] in sw) && t[0] !== 70)].filter(Boolean);
+      parts.push(new TextEncoder().encode(seq.map(t => t[0] + '\r\n' + t[1] + '\r\n').join('')));
+    }
+    i = e - 1;
+  }
+  if (!parts) return u8;
+  parts.push(u8.subarray(last));
+  let sz = 0; for (const p of parts) sz += p.length; const r = new Uint8Array(sz); let o = 0; for (const p of parts) { r.set(p, o); o += p.length; }
+  return r;
+}
+
+// 解析元件讀 DXF 時會漏掉表格、把多重引線的文字讀成亂碼：這兩種直接從原文補
+function addDxfExtras(buf, db) {
+  const u8 = new Uint8Array(buf), has = (w) => { const c0 = w.charCodeAt(0), c1 = w.charCodeAt(1), c5 = w.charCodeAt(5); for (let i = u8.indexOf(c0); i >= 0; i = u8.indexOf(c0, i + 1)) if (u8[i + 1] === c1 && u8[i + 5] === c5 && u8[i - 1] === 10) { let ok = true; for (let k = 0; k < w.length; k++) if (u8[i + k] !== w.charCodeAt(k)) { ok = false; break; } if (ok && u8[i - 2] !== 0) return true; } return false; };
+  const tb = has('ACAD_TABLE'), ml = has('MULTILEADER'); if (!tb && !ml) return;
+  const doc = new DxfDoc(buf), byH = new Map(), str = (s) => { const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return rawDecoder.decode(b); };
+  const known = new Set((db.entities || []).map(e => String(e.handle).toUpperCase()));
+  for (const r of doc.recs.values()) {
+    if (r.t === 'ACAD_TABLE' && !known.has(r.key)) {
+      const t = readTags(u8, r.s, r.e), col = get(t, 62);
+      const e = { type: 'ACAD_TABLE', handle: r.key, ownerBlockRecordSoftId: (get(t, 330) || '').trim(), layer: str(get(t, 8) || '0').trim(), colorIndex: col === undefined ? 256 : parseInt(col), colorName: '', lineType: '', lineweight: 29, lineTypeScale: 1, isVisible: true, isInPaperSpace: r.paper, xdata: [], startPoint: { x: getN(t, 10), y: getN(t, 20), z: 0 }, directionVector: { x: getN(t, 11, 1), y: getN(t, 21), z: 0 }, blockName: str(get(t, 2) || '').trim() };
+      db.entities.push(e); for (const b of db.tables.BLOCK_RECORD?.entries || []) if (String(b.handle).toUpperCase() === e.ownerBlockRecordSoftId.toUpperCase() && b.entities && b.entities !== db.entities) b.entities.push(e);
+    } else if (r.t === 'MULTILEADER') { const t = readTags(u8, r.s, r.e); const i = t.findIndex((c, q) => q % 2 === 0 && c === 304 && !/^LEADER_LINE\{/.test(t[q + 1])); if (i >= 0) byH.set(r.key, str(t[i + 1])); }
+  }
+  if (byH.size) { const fix = (l) => { for (const e of l || []) if (e.type === 'MULTILEADER') { const s = byH.get(String(e.handle).toUpperCase()); if (s !== undefined) e.textContent = s; } }; fix(db.entities); for (const b of db.tables.BLOCK_RECORD?.entries || []) if (b.entities !== db.entities) fix(b.entities); }
+}
+
 async function openFile(buf, name, encoding) {
   progress('載入解析元件…');
   const lib = await getLib();
@@ -289,6 +348,7 @@ async function openFile(buf, name, encoding) {
   const isDwg = /^AC\d{4}/.test(magic) || /\.dwg$/i.test(name);
   progress(isDwg ? '解析 DWG 中…' : '解析 DXF 中…');
   const t0 = performance.now();
+  if (!isDwg) { const f = fixEmbedded(new Uint8Array(buf)); if (f.buffer !== buf) buf = f.buffer; }
   let ptr;
   try {
     ptr = lib.dwg_read_data(buf, isDwg ? Dwg_File_Type.DWG : Dwg_File_Type.DXF);
@@ -305,6 +365,7 @@ async function openFile(buf, name, encoding) {
   try { codepage = { 23: 950, 41: 950, 31: 936, 39: 936, 22: 932, 38: 932, 24: 949, 40: 949 }[lib.dwg_get_codepage(ptr)] || 0; } catch { }
   const db = lib.convert(ptr);
   try { lib.dwg_free(ptr); } catch { }
+  if (!isDwg) { try { addDxfExtras(buf, db); } catch { } }
   const tParse = performance.now() - t0;
   progress('處理中文編碼…');
   const encInfo = fixEncoding(db, encoding, codepage);
@@ -594,7 +655,29 @@ function build(db) {
     }
     return out;
   }
-  function catmull(fp, closed) {
+  // 只有擬合點的雲形線（DWG）：弦長參數、C2 連續的三次內插，端點用檔案記錄的切線方向（與 AutoCAD 相同作法）
+function fitSpline(F, t0, t1) {
+  const P = [F[0]]; for (const q of F) { const l = P[P.length - 1]; if (Math.hypot(q.x - l.x, q.y - l.y) > 1e-12) P.push(q); }
+  const n = P.length - 1; if (n < 2) return null;
+  const h = []; for (let i = 0; i < n; i++) h.push(Math.hypot(P[i + 1].x - P[i].x, P[i + 1].y - P[i].y));
+  const solve = (k) => { // 一階導數 m：三對角方程
+    const a = new Array(n + 1).fill(0), b = new Array(n + 1).fill(0), c = new Array(n + 1).fill(0), d = new Array(n + 1).fill(0);
+    const s = (i) => (P[i + 1][k] - P[i][k]) / h[i], T0 = t0 && Math.hypot(t0.x, t0.y) > 1e-9, T1 = t1 && Math.hypot(t1.x, t1.y) > 1e-9;
+    if (T0) { b[0] = 1; d[0] = t0[k] / Math.hypot(t0.x, t0.y); } else { b[0] = 2; c[0] = 1; d[0] = 3 * s(0); }
+    if (T1) { b[n] = 1; d[n] = t1[k] / Math.hypot(t1.x, t1.y); } else { b[n] = 2; a[n] = 1; d[n] = 3 * s(n - 1); }
+    for (let i = 1; i < n; i++) { a[i] = h[i]; b[i] = 2 * (h[i - 1] + h[i]); c[i] = h[i - 1]; d[i] = 3 * (h[i] * s(i - 1) + h[i - 1] * s(i)); }
+    for (let i = 1; i <= n; i++) { const m = a[i] / b[i - 1]; b[i] -= m * c[i - 1]; d[i] -= m * d[i - 1]; }
+    const m = new Array(n + 1); m[n] = d[n] / b[n]; for (let i = n - 1; i >= 0; i--) m[i] = (d[i] - c[i] * m[i + 1]) / b[i]; return m;
+  };
+  const mx = solve('x'), my = solve('y'), out = [], K = 24;
+  for (let i = 0; i < n; i++) for (let j = i ? 1 : 0; j <= K; j++) {
+    const t = j / K, t2 = t * t, t3 = t2 * t, a = 2 * t3 - 3 * t2 + 1, b = t3 - 2 * t2 + t, c = 3 * t2 - 2 * t3, d = t3 - t2;
+    out.push(a * P[i].x + b * h[i] * mx[i] + c * P[i + 1].x + d * h[i] * mx[i + 1], a * P[i].y + b * h[i] * my[i] + c * P[i + 1].y + d * h[i] * my[i + 1]);
+  }
+  return out;
+}
+
+function catmull(fp, closed) {
     const out = [];
     const n = fp.length;
     if (n < 2) return out;
@@ -730,16 +813,16 @@ function build(db) {
           if (ed.type === 1) seg.push(ed.start.x, ed.start.y, ed.end.x, ed.end.y);
           else if (ed.type === 2) {
             let a0 = ed.startAngle, a1 = ed.endAngle;
-            if (Math.abs(a0) > 7 || Math.abs(a1) > 7) { a0 /= DEG; a1 /= DEG; }
-            if (ed.isCCW === false) arcPts(ed.center.x, ed.center.y, ed.radius, -a0, -a1, false, seg);
+            if (Math.abs(a0) > 12.6 || Math.abs(a1) > 12.6) { a0 /= DEG; a1 /= DEG; }
+            if (ed.isCCW === false || ed.isCCW === 0) arcPts(ed.center.x, ed.center.y, ed.radius, -a0, -a1, false, seg);
             else arcPts(ed.center.x, ed.center.y, ed.radius, a0, a1, true, seg);
           } else if (ed.type === 3) {
             let a0 = ed.startAngle, a1 = ed.endAngle;
-            if (Math.abs(a0) > 7 || Math.abs(a1) > 7) { a0 /= DEG; a1 /= DEG; }
+            if (Math.abs(a0) > 12.6 || Math.abs(a1) > 12.6) { a0 /= DEG; a1 /= DEG; }
             const mx = ed.end.x, my = ed.end.y;
             const ratio = ed.lengthOfMinorAxis || 1;
-            if (ed.isCCW === false) {
-              const p = ellipsePts(ed.center.x, ed.center.y, mx, my, ratio, -a0, -a1 + 0); // 近似
+            if (ed.isCCW === false || ed.isCCW === 0) {
+              const p = ellipsePts(ed.center.x, ed.center.y, mx, my, ratio, -a1, -a0);
               const q = []; for (let i = p.length - 2; i >= 0; i -= 2) q.push(p[i], p[i + 1]);
               seg.push(...q);
             } else seg.push(...ellipsePts(ed.center.x, ed.center.y, mx, my, ratio, a0, a1));
@@ -913,6 +996,7 @@ function build(db) {
           const w = e.weights && e.weights.length === cps.length ? e.weights : cps.map(c => c.weight ?? 1);
           p = nurbs(e.degree || 3, e.knots, cps, w, Math.max(48, cps.length * 20));
         }
+        if (!p && e.fitPoints && e.fitPoints.length >= 3 && !(e.flag & 1 && Math.hypot(e.fitPoints[0].x - e.fitPoints[e.fitPoints.length - 1].x, e.fitPoints[0].y - e.fitPoints[e.fitPoints.length - 1].y) < 1e-9)) p = fitSpline(e.fitPoints, e.startTangent, e.endTangent);
         if (!p && e.fitPoints && e.fitPoints.length >= 2) p = catmull(e.fitPoints, !!(e.flag & 1));
         if (!p && cps.length >= 2) { p = []; for (const c of cps) p.push(c.x, c.y); }
         if (p) addPoly(p, !!(e.flag & 1), M, st);
@@ -936,8 +1020,8 @@ function build(db) {
         break;
       }
       case 'TEXT': textEntity(e, e, ocs(e, M), st); break;
-      case 'ATTRIB': if (!(e.flags & 1)) textEntity(e, e.text || e, M, st); break;
-      case 'ATTDEF': if (!ctx.inBlock && !(e.flags & 1)) textEntity(e, { ...(e.text || {}), text: e.tag }, M, st); break;
+      case 'ATTRIB': if (!(e.flags & 1)) { const tx = typeof e.text === 'object' && e.text ? e.text : e; textEntity(e, tx, ocs(tx, M), st); } break;
+      case 'ATTDEF': if (!ctx.inBlock && !(e.flags & 1)) textEntity(e, { ...(e.text || {}), text: e.tag }, ocs(typeof e.text === 'object' && e.text ? e.text : e, M), st); break;
       case 'MTEXT': mtextEntity(e, M, st); break;
       case 'INSERT': {
         if (depth > 20) break;
@@ -974,8 +1058,11 @@ function build(db) {
         break;
       }
       case 'ACAD_TABLE': {
-        const blk = e.blockRecordHandle ? blocksByHandle.get(String(e.blockRecordHandle).toUpperCase()) : null;
+        const blk = e.blockName ? blocks.get(e.blockName.toUpperCase()) : e.blockRecordHandle ? blocksByHandle.get(String(e.blockRecordHandle).toUpperCase()) : null;
         if (blk && blk.entities && depth < 20) {
+          const o = e.startPoint || { x: 0, y: 0 }, bp = blk.basePoint || { x: 0, y: 0 }, dv = e.directionVector; // 表格圖形是以插入點為原點的圖塊
+          const dl = dv ? Math.hypot(dv.x, dv.y) : 0, cc = dl ? dv.x / dl : 1, ss = dl ? dv.y / dl : 0;
+          M = mul(M, [cc, ss, -ss, cc, o.x - (cc * bp.x - ss * bp.y), o.y - (ss * bp.x + cc * bp.y)]);
           const sub = { inBlock: true, layer: st.li, color: st.color, lt: st.lt, lw: st.lw, lts: st.lts };
           for (const be of blk.entities) emit(be, M, sub, depth + 1);
         }
@@ -1148,7 +1235,7 @@ function build(db) {
       }
       try { emit(e, ID, top, 0); } catch (err) { /* 單一物件失敗不影響整張圖 */ }
       if (pk.length === before && texts.length === beforeT) { skipped.set(e.type || '?', (skipped.get(e.type || '?') || 0) + 1); continue; }
-      if (e.type === 'INSERT' && e.insertionPoint) { const q = apply(ocs(e, ID), e.insertionPoint.x, e.insertionPoint.y); ins.push(q[0], q[1], st.li); }
+      if (e.type === 'INSERT' && e.insertionPoint) { const q = apply(ocs(e, ID), e.insertionPoint.x, e.insertionPoint.y); ins.push(q[0], q[1], st.li, entIdx); }
       const info = entInfo(e, st);
       if ((e.type === 'SPLINE' || e.type === 'ELLIPSE') && info.p.len == null) {
         // 折線長一定比曲線短；用全部取樣點與隔點取樣兩個長度外推（Richardson），誤差可小好幾個數量級
@@ -1200,7 +1287,7 @@ function build(db) {
     const CX = new Float64Array(pcx), CY = new Float64Array(pcy);
     for (let i = 0; i < n; i++) { CX[i] -= ox; CY[i] -= oy; }
     for (const t of texts) { t.x -= ox; t.y -= oy; t.bb[0] -= ox; t.bb[1] -= oy; t.bb[2] -= ox; t.bb[3] -= oy; }
-    const INS = new Float64Array(ins); for (let i = 0; i < INS.length; i += 3) { INS[i] -= ox; INS[i + 1] -= oy; }
+    const INS = new Float64Array(ins); for (let i = 0; i < INS.length; i += 4) { INS[i] -= ox; INS[i + 1] -= oy; }
     for (const v of viewports) { v.c[0] -= ox; v.c[1] -= oy; }
     const set = {
       pts: P, pk: new Uint8Array(pk), pl: new Int32Array(pl), pc: new Int32Array(pc), plt: new Int32Array(plt),

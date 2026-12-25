@@ -20,6 +20,8 @@ let histPos = -1;
 
 export function initCommands(app) {
   S.onPack = importPack;
+  S.beforeDocChange = async () => { if (editMod) await editMod.flush(); };
+  S.onDraft = async (d) => { const m = await loadEdit(); await m.offerDraft(editKit(), d); };
   A = app;
   setPendingProbe(() => !!(pending && (pending.kind === 'point')));
   bindUI();
@@ -79,9 +81,10 @@ function submitInput() {
     msg(promptOf() + ' ' + txt);
     const kw = (p.opts.keywords || []).find(k => k.toUpperCase() === txt.toUpperCase() || (k.length > 1 && k.toUpperCase().startsWith(txt.toUpperCase())));
     if (kw) { resolvePending({ kw: kw.toUpperCase() }); return; }
+    if (p.opts.parse) { const v = p.opts.parse(txt.replace(/\s+/g, '')); if (v !== null && v !== undefined && !Number.isNaN(v)) { resolvePending({ val: v }); return; } }
     if (p.kind === 'point' && S.D) {
       const pt = parsePointInput(txt, p.opts.base);
-      if (pt) { resolvePending(applyOrtho(pt, p.opts.base)); return; }
+      if (pt) { resolvePending(p.opts.free ? pt : applyOrtho(pt, p.opts.base)); return; }
       msg('點無效或選項關鍵字錯誤。', 'err');
       setPrompt(p.opts.prompt || promptOf());
       return;
@@ -106,23 +109,29 @@ function applyOrtho(p, base) {
 
 // ================================================================ 指令執行
 const CMDS = {};
-const LAYOUT_OK = new Set(['ZOOM', 'PAN', 'REGEN', 'THEME', 'PLOT', 'PNGOUT', 'HELP', 'DOCS', 'OPTIONS', 'ABOUT', 'ABOUTFILE', 'OPEN', 'LAYER', 'LAYON', 'DXFOUT', 'SAMPLE', 'DESELECT', 'PROPERTIES', 'UNITS', 'VIEW', 'LAYWALK', 'PUBLISH']);
+const LAYOUT_OK = new Set(['ZOOM', 'PAN', 'REGEN', 'THEME', 'PLOT', 'PNGOUT', 'HELP', 'DOCS', 'OPTIONS', 'ABOUT', 'ABOUTFILE', 'OPEN', 'LAYER', 'LAYON', 'DXFOUT', 'SAMPLE', 'DESELECT', 'PROPERTIES', 'UNITS', 'VIEW', 'LAYWALK', 'PUBLISH', 'EDIT', 'NEW', 'SAVE', 'ESAVE']);
 const ALIAS = {};
 function def(name, aliases, fn, needDoc = true) {
   CMDS[name] = { name, fn, needDoc };
   for (const a of aliases) ALIAS[a] = name;
 }
-export async function runCommand(text, repeat) {
+const EDIT_ONLY = new Set('MOVE COPY ROTATE RO SCALE SC MIRROR MI ERASE ARC A TEXT DT T MTEXT MT POINT PO TEXTEDIT ED MATCHPROP MA'.split(' '));
+export async function runCommand(text, repeat, fromBtn) {
   const parts = text.trim().split(/\s+/);
   let name = parts[0].toUpperCase().replace(/^[_.'-]+/, '');
-  name = ALIAS[name] || name;
+  // 編輯模式：鍵盤輸入的 M、CO、L、C… 改成編輯真正的圖面物件；畫面按鈕維持原本功能（復原／重做、轉存 DXF 除外）
+  const ea = S.edit && (!fromBtn || name === 'U' || name === 'REDO' || name === 'DXFOUT') ? S.edit.alias[name] : null;
+  name = ea || ALIAS[name] || name;
   const c = CMDS[name];
+  if (!c && EDIT_ONLY.has(name)) { msg(`「${name}」是編輯功能，請先開啟「編輯模式」（輸入 EDIT，或按「編輯」頁籤）。`, 'err'); return; }
   if (!c) { msg(`未知的指令「${parts[0]}」。按 F1 查看可用指令。`, 'err'); return; }
   if (busy) { cancelPending(); await new Promise(r => setTimeout(r, 0)); }
   if (c.needDoc && !S.D) { msg('請先開啟 DWG / DXF 圖檔。', 'err'); return; }
   if (S.layout != null && !LAYOUT_OK.has(name)) { msg('（切回「模型」執行）'); setLayout(null); }
-  lastCmd = parts.join(' ') === name ? name : text;
-  if (!repeat || true) msg('指令: ' + (parts.length > 1 ? name + ' ' + parts.slice(1).join(' ') : name));
+  if (name !== 'EGRIP' && name !== 'EPROP') {
+    lastCmd = parts.join(' ') === name ? name : text;
+    msg('指令: ' + (parts.length > 1 ? name + ' ' + parts.slice(1).join(' ') : c.edit ? name.slice(1) : name));
+  }
   busy = name;
   markToolbar(name, true);
   try {
@@ -145,6 +154,7 @@ export async function runCommand(text, repeat) {
   }
 }
 function markToolbar(name, on) {
+  if (name === 'EDIT') return;
   for (const b of A.$$(`.rb[data-cmd], #navbar [data-cmd], #quickbar [data-cmd]`)) if ((ALIAS[b.dataset.cmd.split(' ')[0]] || b.dataset.cmd.split(' ')[0]) === name && !b.dataset.theme) b.classList.toggle('on', on);
 }
 
@@ -434,6 +444,21 @@ def('MKT', ['MKTEXT', 'NOTE'], async () => {
   if (!t || !t.trim()) return;
   addMarkup({ type: 'text', pts: [p], text: t.trim(), h: 16 / S.view.s });
 });
+// ---------------------------------------------------------------- 編輯模式（用到才載入，不影響開圖速度）
+let editMod = null;
+const loadEdit = async () => editMod || (editMod = await import('./edit.js'));
+const editKit = () => ({
+  getPoint, getSelection, ortho: applyOrtho, rubberLine, rubberPoly, dialog, textDialog: textInputDialog, download, setLayout, crsChip: updateCrsChip,
+  run: (t) => runCommand(t), cmd: (n) => CMDS[n].fn([]),
+  def: (name, al, fn, nd, desc) => { def(name, al, fn, nd); CMDS[name].edit = true; if (desc) CMD_DESC[name] = desc; },
+});
+def('EDIT', ['編輯', '編輯模式', 'EDITMODE'], async () => (await loadEdit()).toggle(editKit()), false);
+def('NEW', ['QNEW', '新增', '新圖'], async () => (await loadEdit()).newDrawing(editKit()), false);
+def('SAVE', ['QSAVE', 'SAVEAS', '存檔', '另存'], async () => {
+  const m = await loadEdit(); m.init(editKit());
+  if (m.isOpen()) return CMDS.ESAVE.fn([]);
+  return CMDS.DXFOUT.fn([]);
+});
 def('U', ['UNDO', 'MKUNDO'], async () => {
   const m = S.markups.pop();
   if (!m) { msg('沒有可復原的標註。'); return; }
@@ -474,7 +499,7 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   if (!w) location.href = url;
 }, false);
 def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '1.8.3'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.9.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -2065,7 +2090,7 @@ function bindPointer() {
       hideLoupe();
       if (pending && pending.kind === 'point') {
         const sn = S.snap;
-        let p = sn ? [sn.x, sn.y] : applyOrtho(toWorld(d.ax, d.ay), pending.opts.base);
+        let p = sn ? [sn.x, sn.y] : applyOrtho(toWorld(d.ax, d.ay), pending.opts.free ? null : pending.opts.base);
         p.free = !sn; p.fine = true;
         S.lastTap = p; msg(promptOf()); resolvePending(p);
       }
@@ -2108,6 +2133,7 @@ function bindPointer() {
     if (pending || !S.D) return;
     const [sx, sy] = local(e);
     const ent = pickEnt(sx, sy);
+    if (ent >= 0 && S.edit && S.edit.dblclick(ent)) return;
     if (ent >= 0) { S.sel.clear(); S.sel.add(ent); updateSelectionUI(); showPalette(true); }
   });
   let wheelAcc = 0, wheelTimer = 0;
@@ -2177,7 +2203,7 @@ function onClick(sx, sy, e, touch) {
     let snapPt = pending.opts.noSnap ? null : (touch ? findSnap(sx, sy) : S.snap);
     S.snap = snapPt;
     let p = snapPt ? [snapPt.x, snapPt.y] : toWorld(sx, sy);
-    if (!snapPt) p = applyOrtho(p, pending.opts.base);
+    if (!snapPt) p = applyOrtho(p, pending.opts.free ? null : pending.opts.base);
     p.free = !snapPt;
     S.lastTap = touch ? p : null;
     msg(promptOf());
@@ -2198,6 +2224,7 @@ function onClick(sx, sy, e, touch) {
   }
   if (pending) return;
   if (S.panMode) return;
+  if (S.edit && S.layout == null && !e.shiftKey && S.edit.gripClick(sx, sy, touch)) return;
   // 點到測量點：顯示點號、座標、高程
   const svi = svHit(sx, sy);
   if (svi >= 0) {
@@ -2276,6 +2303,7 @@ function bindKeys() {
     if (k === 'F12') { e.preventDefault(); toggle('dyn'); return; }
     if (e.ctrlKey || e.metaKey) {
       const kk = k.toLowerCase();
+      if (kk === 's') { e.preventDefault(); if (S.D) runCommand('SAVE'); return; }
       if (kk === 'o') { e.preventDefault(); A.$('#fileIn').click(); return; }
       if (kk === 'p') { e.preventDefault(); runCommand('PLOT'); return; }
       if (kk === '1') { e.preventDefault(); togglePalette(); return; }
@@ -2284,9 +2312,10 @@ function bindKeys() {
       if (kk === 'a') { e.preventDefault(); runCommand('SELECTALL'); return; }
       return;
     }
+    if (t === cin && (k === 'Delete' || (k === 'Backspace' && !e.repeat)) && !cin.value && S.edit && S.sel.size && !pending) { e.preventDefault(); S.edit.del(); return; }
     if (t === cin) return;
     if (k === 'Enter' || k === ' ') { e.preventDefault(); onEnterLike(); return; }
-    if (k === 'Delete') return;
+    if (k === 'Delete' || k === 'Backspace') { if (S.edit && S.sel.size && !pending) { e.preventDefault(); S.edit.del(); } return; }
     if (k.length === 1 && !e.altKey) { cin.focus(); }
   });
 }
@@ -2319,7 +2348,7 @@ function bindUI() {
     if (b) {
       e.preventDefault();
       closeMenus();
-      runCommand(b.dataset.cmd);
+      runCommand(b.dataset.cmd, false, true);
       if (!S.touch) A.cmdin.focus({ preventScroll: true });
       return;
     }
@@ -2484,7 +2513,8 @@ function setRibbonMin(on, init) {
   if (!init) A.store.set('ribMin', on);
   setTimeout(() => window.dispatchEvent(new Event('resize')), 0);
 }
-function closeDoc() {
+async function closeDoc() {
+  if (editMod) { const un = editMod.isDirty(); await editMod.flush(); if (un) msg('未另存的編輯已存成草稿，下次開啟同一個檔案時可還原。', 'res'); }
   S.calib = null; updateCalibChip(); { const ch = A.$('#crsChip'); if (ch) ch.hidden = true; }
   S.survey = null; S.svSel = S.svHover = -1;
   gpsStop(true);
@@ -2502,7 +2532,7 @@ function closeDoc() {
 
 // ---- 指令自動完成
 const CMD_DESC = {
-  OPEN: '開啟圖檔', SAMPLE: '載入範例圖檔（道路管線 TWD97）', ZOOM: '縮放（E 實際範圍 / W 視窗 / P 前一個）', PAN: '即時平移', REGEN: '重生', THEME: '背景顏色',
+  EDIT: '編輯模式（移動、複製、旋轉、縮放、鏡射、刪除、改圖層／文字、畫線）', NEW: '新增空白圖', SAVE: '另存 DXF（含編輯內容）', OPEN: '開啟圖檔', SAMPLE: '載入範例圖檔（道路管線 TWD97）', ZOOM: '縮放（E 實際範圍 / W 視窗 / P 前一個）', PAN: '即時平移', REGEN: '重生', THEME: '背景顏色',
   MEA: '量長度（連續點選，顯示各段與合計）', OLEN: '物件長度（點選線、聚合線、弧，可累加）', PLEN: '沿線長度（沿著管線量兩點間長度）', PT: '點位（標示 P1、P2… 座標）', PTLIST: '點位表（複製到 Excel、CSV、定位）', GOTO: '輸入座標定位',
   RTK: '匯入 RTK 測量點（CSV / TXT：點號, E, N, 高程, 代碼）', RTKLIST: '測量點表（搜尋、代碼篩選、匯出 CSV / DXF）',
   STA: '樁號查詢（中心線樁號、左右偏距、跳到樁號）', GPS: '我的位置（GPS 定位，TWD97 圖面）', MLOG: '量測紀錄表（複製 Excel / CSV）',
@@ -2527,14 +2557,14 @@ function updateSug() {
   const out = [];
   for (const [name, c] of Object.entries(CMDS)) {
     if (!CMD_DESC[name]) continue;
-    const als = Object.keys(ALIAS).filter(k => ALIAS[k] === name && !/\d/.test(k));
+    if (c.edit && !S.edit) continue;
+    const als = c.edit ? Object.keys(S.edit.alias).filter(k => S.edit.alias[k] === name) : Object.keys(ALIAS).filter(k => ALIAS[k] === name && !/\d/.test(k) && !(S.edit && S.edit.alias[k]));
     let score = -1;
     if (name === Q || als.includes(Q)) score = 0;
     else if (name.startsWith(Q)) score = 1;
     else if (als.some(a => a.startsWith(Q))) score = 2;
     else if (CMD_DESC[name].includes(q)) score = 3;
-    if (score >= 0) out.push({ name, als, score, desc: CMD_DESC[name] });
-    void c;
+    if (score >= 0) out.push({ name, als, score: c.edit ? score - .5 : score, desc: CMD_DESC[name], show: c.edit ? name.slice(1) : name });
   }
   out.sort((a, b) => a.score - b.score || a.name.length - b.name.length);
   sugList = out.slice(0, 8);
@@ -2544,7 +2574,7 @@ function updateSug() {
 function renderSug() {
   const el = A.$('#cmdsug');
   if (!sugList.length) { el.hidden = true; return; }
-  el.innerHTML = sugList.map((s, i) => `<div class="sug${i === sugIdx ? ' on' : ''}" data-i="${i}"><b>${s.name}</b><span>${esc(s.desc)}</span><i>${esc(s.als.slice(0, 3).join(' · '))}</i></div>`).join('');
+  el.innerHTML = sugList.map((s, i) => `<div class="sug${i === sugIdx ? ' on' : ''}" data-i="${i}"><b>${s.show || s.name}</b><span>${esc(s.desc)}</span><i>${esc(s.als.slice(0, 3).join(' · '))}</i></div>`).join('');
   el.hidden = false;
 }
 function moveSug(d) { if (!sugList.length) return; sugIdx = (sugIdx + d + sugList.length) % sugList.length; renderSug(); }
@@ -2837,6 +2867,7 @@ function optionsDialog() {
 // ---- 說明
 function helpDialog() {
   const rows = [
+    ['EDIT', '', '編輯模式開 / 關（開啟後 M 移動、CO 複製、RO 旋轉、SC 縮放、MI 鏡射、E 刪除、L 線、PL 聚合線、T 文字、ED 改文字）'], ['NEW', '', '新增空白圖'], ['SAVE', 'Ctrl+S', '另存 DXF'],
     ['OPEN', 'Ctrl+O', '開啟 DWG / DXF'], ['Z / ZOOM', 'Z E、Z W、Z P', '實際範圍 / 視窗 / 前一個'], ['P / PAN', '中鍵拖曳', '即時平移'],
     ['RTK', '', '匯入 RTK 測量點'], ['RTKLIST', '', '測量點表'],
     ['STA', '', '樁號查詢 / 跳樁號'], ['GPS', '', '我的位置'], ['MLOG', '', '量測紀錄表'],
@@ -2855,7 +2886,7 @@ function helpDialog() {
   const d = dialog('使用說明', `<div class="helpdoc">
     <h3>基本操作</h3>
     <p>跟 AutoCAD 一樣：直接用鍵盤打指令縮寫，按 <code>Enter</code> 或 <code>空白鍵</code> 執行；空白鍵在指令列空著時會重複上一個指令。<code>Esc</code> 取消。點滑鼠右鍵等於 Enter。</p>
-    <p><b>介面</b>：上方功能區分「常用、測量、註解、檢視、輸出與說明」頁籤，雙按頁籤或按右側箭頭可縮小功能區。指令列浮在繪圖區下方，打字時會自動建議指令（可打中文搜尋，例如「面積」），↑↓ 選擇、Tab 或 Enter 執行。</p>
+    <p><b>介面</b>：上方功能區分「常用、編輯、測量、註解、檢視、輸出與說明」頁籤，雙按頁籤或按右側箭頭可縮小功能區。指令列浮在繪圖區下方，打字時會自動建議指令（可打中文搜尋，例如「面積」），↑↓ 選擇、Tab 或 Enter 執行。</p>
     <p><b>滑鼠</b>：滾輪縮放、按住中鍵拖曳平移、雙按中鍵縮放到實際範圍。左鍵點物件可選取；由左往右框選＝完全框住才選（藍色），由右往左＝碰到就選（綠色虛線）。雙按物件開啟特性。</p>
     <p><b>手機 / 平板</b>：單指拖曳平移、兩指縮放、點一下選取、<b>長按物件</b>看特性。iPhone / iPad 匯出的檔案會出現分享表單，選「儲存到檔案」即可。量測時點一下放點，會自動鎖點到端點、中點、交點等。</p>
     <p><b>輸入座標</b>：要求指定點時可打 <code>x,y</code>（絕對座標）、<code>@dx,dy</code>（相對座標）、<code>@距離&lt;角度</code>，或直接打一個數字沿游標方向。</p>

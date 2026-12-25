@@ -243,7 +243,8 @@ export async function loadBuffer(saveRecent = true, f = S.file) {
     const copy = f.buf.slice(0);
     const m = await callWorker({ type: 'open', buf: copy, name: f.name, encoding: settings.encoding }, [copy]);
     if (sequence !== loadSequence || S.file !== previous) return false;
-    if (!m.res || !m.res.ents || (m.res.ents.length === 0 && (m.res.entTotal || 0) === 0)) throw new Error('檔案無法解析或沒有任何圖形，可能已損壞或不是 DWG / DXF' + (previous ? '；目前的圖面保持不變。' : '。'));
+    if (!m.res || !m.res.ents || (!f.blank && m.res.ents.length === 0 && (m.res.entTotal || 0) === 0)) throw new Error('檔案無法解析或沒有任何圖形，可能已損壞或不是 DWG / DXF' + (previous ? '；目前的圖面保持不變。' : '。'));
+    if (S.beforeDocChange) await S.beforeDocChange(); // 編輯中：未存的修改先存成草稿
     // 解析成功後才切換檔案，避免圖面仍為舊圖、檔名卻指向新圖。
     S.file = f;
     try { setDoc(m.res); } catch (err) { if (S.D !== m.res) S.file = previous; throw err; }
@@ -259,6 +260,7 @@ export async function loadBuffer(saveRecent = true, f = S.file) {
     { let bad = 0; for (const t of D.texts) if (/[\uFFFD\uE000-\uF8FF]/.test(t.s)) bad++;
       if (bad) msg(`⚠ 有 ${bad} 處文字含無法辨識的字（造字、罕用字或檔案內損壞的字元），會顯示成 □ 或 �。若大片亂碼，請到「設定」把編碼改成 Big5、UTF-8 或 GBK 試試。`, 'err'); }
     msg(`中文編碼：${encName}${settings.encoding === 'auto' ? '（自動判斷）' : ''}　圖面單位：${unitLabel(S.units)}${D.info.insunits ? '' : '（圖檔未設定，已推測）'}`);
+    { const dr = draftList().find(d => d.key === f.name + ':' + f.size); if (dr && S.onDraft) setTimeout(() => S.onDraft(dr), 0); }
     return true;
   } catch (err) {
     if (sequence === loadSequence) {
@@ -310,7 +312,7 @@ function idbReq(store, mode, fn) {
 export async function recentList() {
   try { const all = await idbReq('meta', 'readonly', st => st.getAll()); return (all || []).sort((a, b) => b.t - a.t); } catch { return []; }
 }
-async function recentSave(f) {
+export async function recentSave(f) {
   if (f.size > RECENT_FILE_MAX) return;
   try {
     const key = f.name + '|' + f.size;
@@ -336,6 +338,16 @@ export async function recentOpen(key) {
   if (!rec || !meta) { msg('找不到這個檔案，可能已被系統清除，請重新開啟。', 'err'); await recentDelete(key); renderRecent(); return; }
   await loadBuffer(true, { name: meta.name, size: meta.size, buf: rec.buf });
 }
+// ---- 編輯草稿（未另存的修改，存在本機）
+export const draftList = () => store.get('drafts', []);
+export async function draftPut(key, buf, info) {
+  await idbReq('data', 'readwrite', st => st.put({ key: 'draft:' + key, buf }));
+  const l = [{ key, t: Date.now(), ...info }, ...draftList().filter(d => d.key !== key)];
+  for (const d of l.splice(5)) await idbReq('data', 'readwrite', st => st.delete('draft:' + d.key)).catch(() => { });
+  store.set('drafts', l);
+}
+export const draftGet = (key) => idbReq('data', 'readonly', st => st.get('draft:' + key)).catch(() => null);
+export async function draftDel(key) { store.set('drafts', draftList().filter(d => d.key !== key)); await idbReq('data', 'readwrite', st => st.delete('draft:' + key)).catch(() => { }); }
 export async function renderRecent() {
   const el = $('#recentList'); if (!el) return;
   const list = await recentList();
@@ -347,7 +359,7 @@ export async function renderRecent() {
 
 // ---------------------------------------------------------------- 圖檔索引
 // 建立索引（物件範圍、外框、分格、繪製群組）：模型與每個配置共用
-function indexSet(D) {
+export function indexSet(D) {
   const n = D.pk.length;
   // 物件 → 圖元範圍
   const ne = D.ents.length;
@@ -605,7 +617,7 @@ function adjustContrast(c, isLight) {
   }
   return '#' + ((r << 16) | (g << 8) | b).toString(16).padStart(6, '0');
 }
-function cssColor(c, T) {
+export function cssColor(c, T) {
   if (T.mono) return c === -1 ? T.bg : T.mono;
   if (c === -7) return T.fg;
   if (c === -1) return T.bg;
@@ -956,6 +968,8 @@ function drawSelection(c, v, W, H, dpr, T) {
   for (const e of S.sel) strokeEnt(c, e, v, W, H, dpr, T.sel, 1.6, 1);
   if (S.sel.size > 30) { c.setTransform(dpr, 0, 0, dpr, 0, 0); return; }
   const grips = [];
+  if (S.edit) { for (const g of S.edit.gripPts()) grips.push(g.x, g.y); }
+  else {
   const P = D.pts;
   for (const e of S.sel) {
     if (D.entP0[e] >= 0) for (let i = D.entP0[e]; i < D.entP1[e]; i++) {
@@ -965,6 +979,7 @@ function drawSelection(c, v, W, H, dpr, T) {
       if (!isNaN(D.pcx[i])) grips.push(D.pcx[i], D.pcy[i]);
     }
     if (D.entT0[e] >= 0) for (let i = D.entT0[e]; i < D.entT1[e]; i++) grips.push(D.texts[i].x, D.texts[i].y);
+  }
   }
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   c.fillStyle = '#2f80ed'; c.strokeStyle = '#0b1e3a'; c.lineWidth = 1;
@@ -1656,7 +1671,7 @@ export function findSnap(sx, sy) {
     }
     if (M.ins) for (const ti of tile.texts) { const t = D.texts[ti]; if (!layerHidden(t.l)) consider('ins', t.x, t.y, 0.1); }
   }
-  if (M.ins && D.ins) for (let i = 0; i < D.ins.length; i += 3) {
+  if (M.ins && D.ins) for (let i = 0; i < D.ins.length; i += 4) {
     if (Math.abs(D.ins[i] - x) <= tol && Math.abs(D.ins[i + 1] - y) <= tol && !layerHidden(D.ins[i + 2])) consider('ins', D.ins[i], D.ins[i + 1], 0.02);
   }
   if (M.nod && S.survey) for (const p of S.survey.pts) {
@@ -1708,6 +1723,7 @@ export function updateSelectionUI() {
     }
   }
   if (!$('#palette').hidden) renderPalette();
+  if (S.edit) document.dispatchEvent(new CustomEvent('selchanged'));
 }
 export function layerRowHTML(i, L, compact) {
   const col = cssColor(L.rgb, THEMES.dark);
