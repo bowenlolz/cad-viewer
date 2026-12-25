@@ -379,6 +379,15 @@ async function openFile(buf, name, encoding) {
   return built;
 }
 
+// ---------------------------------------------------------------- 符號字型對照
+const symKind = (f) => { f = f.split(/[\\/]/).pop().replace(/\.\w+$/, '').toLowerCase(); return f === 'symbol' ? 'S' : f === 'wingdings' || f === 'wingding' ? 'W' : /^(am|ai)?gdt(shp)?$/.test(f) ? 'G' : null; };
+const SYM = {
+  S: Object.fromEntries([...'ABGDEZHQIKLMNXOPRSTUFCYW'].map((c, i) => [c, 'ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ'[i]]).concat([...'abgdezhqiklmnxoprstufcywVJ'].map((c, i) => [c, 'αβγδεζηθικλμνξοπρστυφχψως\u03d1'[i]]))),
+  W: { '\u00fc': '✓', '\u00fe': '☑', '\u00a8': '□', '\u00fd': '☒', '\u00fb': '✗', n: '■', l: '●', u: '◆', q: '❑', o: '□', '\u00a1': '○', '\u00a7': '▪', '\u00e0': '→', '\u00df': '←', '\u00e1': '↑', '\u00e2': '↓', '\u00d8': '➢', J: '☺', '(': '☎', v: '❖' },
+  G: { n: '⌀', a: '∠', b: '⟂', c: '⏥', d: '⌓', e: '○', f: '∥', g: '⌭', h: '↗', i: '⌯', j: '⌖', k: '⌒', l: 'Ⓛ', m: 'Ⓜ', o: '□', p: 'Ⓟ', q: '℄', r: '◎', s: 'Ⓢ', t: '⌰', u: '⏤', v: '⌴', w: '⌵', x: '↧', y: '⌲', z: '⌳' },
+};
+const symChar = (k, c) => { const x = c.charCodeAt(0); if (x >= 0xf020 && x <= 0xf0ff) c = String.fromCharCode(x - 0xf000); return SYM[k][c] || c; };
+
 // ---------------------------------------------------------------- 幾何建立
 const LW_TABLE = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
 function lwValue(v) {
@@ -703,11 +712,14 @@ function catmull(fp, closed) {
     if (!s) return '';
     s = s.replace(/\\U\+([0-9A-Fa-f]{4})/g, (m, h) => String.fromCharCode(parseInt(h, 16)));
     s = s.replace(/\^([IJM ])/g, (m, c) => c === ' ' ? '^' : c === 'M' ? '' : ' ');
-    s = s.replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%[uUoOkK]/g, '').replace(/%%(\d{3})/g, (m, d) => String.fromCharCode(+d)).replace(/%%%/g, '%');
-    return s;
+    s = s.replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%[uUoOkK]/g, '').replace(/%%(\d{3})/g, (m, d) => { d = +d; return { 127: '°', 128: '±', 129: 'Ø', 130: 'Φ', 131: 'Φ', 132: 'Φ', 133: 'Φ' }[d] || (d < 32 || (d > 126 && d < 160) || d > 255 ? '□' : String.fromCharCode(d)); }).replace(/%%%/g, '%');
+    return s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
   }
-  function mtextPlain(s) {
+  // 符號字型（Symbol、Wingdings、GDT）：檔案裡存的是英文字母，沒套用該字型就會看到不相干的字 → 換成對應的符號
+  const fontOf = new Map(); for (const y of db.tables.STYLE?.entries || []) { fontOf.set(String(y.name || '').toUpperCase(), symKind(String(y.font || ''))); }
+  function mtextPlain(s, sty) {
     if (!s) return '';
+    let kind = sty ? fontOf.get(String(sty).toUpperCase()) : null; const stk = [];
     s = s.replace(/\\U\+([0-9A-Fa-f]{4})/g, (m, h) => String.fromCharCode(parseInt(h, 16)));
     let out = '';
     for (let i = 0; i < s.length; i++) {
@@ -727,10 +739,12 @@ function catmull(fp, closed) {
           i = j < 0 ? s.length : j;
         } else {
           const j = s.indexOf(';', i);
+          if ((n === 'f' || n === 'F') && j > 0) kind = symKind(s.slice(i + 2, j).split('|')[0]);
           i = j < 0 ? i + 1 : j;
         }
-      } else if (ch === '{' || ch === '}') { /* 群組 */ }
-      else out += ch;
+      } else if (ch === '{') stk.push(kind);
+      else if (ch === '}') { if (stk.length) kind = stk.pop(); }
+      else out += kind ? symChar(kind, ch) : ch;
     }
     return plainText(out);
   }
@@ -772,8 +786,9 @@ function catmull(fp, closed) {
 
   function textEntity(e, tx, M, st) {
     // tx: 含 text, startPoint, endPoint, textHeight, rotation, xScale, halign, valign
-    const s = plainText(tx.text ?? e.text);
+    let s = plainText(tx.text ?? e.text);
     if (!s) return;
+    { const k = fontOf.get(String(tx.styleName || e.styleName || '').toUpperCase()); if (k) s = [...s].map(c => symChar(k, c)).join(''); }
     const ha = tx.halign || 0, va = tx.valign || 0;
     let p = tx.startPoint || { x: 0, y: 0 };
     const ep = tx.endPoint || e.alignmentPoint;
@@ -789,7 +804,7 @@ function catmull(fp, closed) {
   }
 
   function mtextEntity(e, M, st) {
-    const s = mtextPlain(e.text);
+    const s = mtextPlain(e.text, e.styleName);
     if (!s.trim()) return;
     const att = e.attachmentPoint || 1;
     let r = e.rotation || 0;
@@ -1177,7 +1192,7 @@ function catmull(fp, closed) {
         { const sw = Math.abs((e.endAngle ?? Math.PI * 2) - (e.startAngle ?? 0)); if (sw < 1e-9 || Math.abs(sw - Math.PI * 2) < 1e-6) p.area = Math.PI * p.major * p.minor; } break;
       case 'SPLINE': p.ncp = (e.controlPoints || []).length; p.nfp = (e.fitPoints || []).length; p.deg = e.degree; break;
       case 'TEXT': p.text = plainText(e.text); p.h = e.textHeight; p.rot = (e.rotation || 0) * DEG; p.style = e.styleName; p.pos = pt(e.startPoint); break;
-      case 'MTEXT': p.text = mtextPlain(e.text); p.h = e.textHeight; p.rot = (e.rotation || 0) * DEG; p.style = e.styleName; p.pos = pt(e.insertionPoint); break;
+      case 'MTEXT': p.text = mtextPlain(e.text, e.styleName); p.h = e.textHeight; p.rot = (e.rotation || 0) * DEG; p.style = e.styleName; p.pos = pt(e.insertionPoint); break;
       case 'ATTDEF': p.tag = e.tag; p.prompt = e.prompt; break;
       case 'INSERT':
         p.name = e.name; p.pos = pt(e.insertionPoint); p.sx = e.xScale; p.sy = e.yScale; p.rot = (e.rotation || 0) * DEG;

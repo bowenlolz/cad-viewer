@@ -108,27 +108,47 @@ function readLayers() { // 顯示名稱 → 檔案內原始名稱
   E.lts = (E.doc.tables.LTYPE?.entries || []).map(e => e.name).filter(n => !/^by(layer|block)$/i.test(n) && !/\|/.test(n));
   if (!m.has(E.cur.layer.toUpperCase())) E.cur.layer = '0';
 }
+// ---- 文字樣式：新寫的中文要用有中文字的字型，否則在 AutoCAD 會變成 ???
+export const CJK_TTF = /kaiu|mingliu|msjh|msyh|simsun|simhei|simkai|simfang|標楷|明體|正黑|雅黑|宋体|黑体|noto.*(cjk|tc|sc)|arialuni|dfkai/i;
+const hasCJK = (s) => /[\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF\u3000-\u30FF]/.test(s);
+export function styles() { // [{raw, name, font, big, tags}]
+  const d = E.doc, L = (d.tables.STYLE?.entries || []).filter(e => e.name).map(e => d.tableEdits.get('STYLE|' + e.name.toUpperCase()) || readTags(d.u8, e.s, e.e)).concat(d.tableAdds.STYLE);
+  return L.map(t => { let fam = ''; const i = t.findIndex((c, q) => q % 2 === 0 && c === 1000); if (i >= 0) fam = dec(t[i + 1]); return { raw: get(t, 2) || '', name: dec(get(t, 2) || ''), font: dec(get(t, 3) || '').trim() || fam, big: dec(get(t, 4) || '').trim(), flags: (parseInt(get(t, 70) || '0') & 1) | (parseInt(get(t, 70) || '0') & 4), tags: t }; }).filter(s => !(s.flags & 1));
+}
+const cjkOK = (s) => CJK_TTF.test(s.font) || /^chineset(\.shx)?$/i.test(s.big.split(/[\\/]/).pop());
+function textStyle(tx, cur) { // 回傳可寫中文的樣式（原始名稱）；cur 本身可用就沿用
+  const L = styles(), c = cur !== undefined && L.find(s => s.raw.toUpperCase() === cur.trim().toUpperCase()); if (c && cjkOK(c)) return c.raw;
+  const g = L.filter(s => CJK_TTF.test(s.font) && !(s.flags & 4)).sort((a, b) => Math.abs(getN(a.tags, 41, 1) - 1) - Math.abs(getN(b.tags, 41, 1) - 1) || (getN(a.tags, 40) ? 1 : 0) - (getN(b.tags, 40) ? 1 : 0))[0] || L.find(s => cjkOK(s) && !(s.flags & 4)); if (g) return g.raw;
+  const pend = tx.tabs?.b.STYLE.find(t => get(t, 2) === enc('中文')); if (pend) return get(pend, 2); if (!E.doc.tables.STYLE) return undefined;
+  const base = E.doc.tables.STYLE.entries.find(e => /^standard$/i.test(e.name)) || E.doc.tables.STYLE.entries.find(e => e.name); if (!base) return undefined;
+  let t = stripLinks(readTags(E.doc.u8, base.s, base.e)); const i = t.findIndex((c, q) => q % 2 === 0 && c >= 1000); if (i >= 0) t = t.slice(0, i); if (get(t, 5) !== undefined) set(t, 5, E.doc.newHandle()); set(t, 2, enc('中文')); set(t, 70, '0'); set(t, 40, '0.0'); set(t, 41, '1.0'); set(t, 50, '0.0'); set(t, 71, '0'); set(t, 3, 'kaiu.ttf'); set(t, 4, ''); tx.table('STYLE', t); return enc('中文');
+}
+function styled(tx, rec) { // 內含中文的文字物件：補上或改成有中文的樣式
+  let ch = false; const P = DxfDoc.split(rec.tags).map(t => { const ty = t[1].trim(); if (!/^(TEXT|MTEXT|ATTRIB|ATTDEF)$/.test(ty)) return t; let s = ''; for (let i = 2; i < t.length; i += 2) if (t[i] === 1 || t[i] === 3) s += dec(t[i + 1]); if (!hasCJK(s)) return t; const c = get(t, 7), n = textStyle(tx, c === undefined ? 'Standard' : c); if (n === undefined || (c !== undefined && c.trim().toUpperCase() === n.toUpperCase())) return t; ch = true; t = t.slice(); if (c !== undefined) return set(t, 7, n); const i = (() => { for (let q = 2; q < t.length; q += 2) if (t[q] === 1) return q + 2; return t.length; })(); t.splice(i, 0, 7, n); return t; });
+  return ch ? { ...rec, tags: P.flat() } : rec;
+}
 const rawLayer = (name) => E.lay.get(name.toUpperCase()) || enc(name);
 
 // ================================================================ 交易（復原／重做）
 class Tx {
-  constructor(label) { this.label = label; this.recs = new Map(); this.blocks = new Map(); this.tabs = null; }
-  put(r) { const k = r.key; if (!this.recs.has(k)) this.recs.set(k, { a: E.doc.recs.get(k) || null, b: null }); this.recs.get(k).b = r; }
+  constructor(label) { this.label = label; this.recs = new Map(); this.blocks = new Map(); this.tabs = null; this.edits = null; }
+  put(r) { if (/^(TEXT|MTEXT|INSERT|ATTDEF)$/.test(r.t) && r.tags && !r.asIs) r = styled(this, r); const k = r.key; if (!this.recs.has(k)) this.recs.set(k, { a: E.doc.recs.get(k) || null, b: null }); this.recs.get(k).b = r; }
   del(k) { if (!this.recs.has(k)) this.recs.set(k, { a: E.doc.recs.get(k) || null, b: null }); this.recs.get(k).b = null; }
   cur(k) { return this.recs.has(k) ? this.recs.get(k).b : E.doc.recs.get(k); }
   block(name, b) { const k = name.toUpperCase(); if (!this.blocks.has(k)) this.blocks.set(k, { a: E.doc.blocks.get(k) || null, b: null }); this.blocks.get(k).b = b; }
   getBlock(name) { const k = name.toUpperCase(); return this.blocks.has(k) ? this.blocks.get(k).b : E.doc.blocks.get(k); }
-  table(kind, tags) { const t = E.doc.tableAdds; this.tabs ||= { a: { LAYER: t.LAYER, BLOCK_RECORD: t.BLOCK_RECORD }, b: { LAYER: t.LAYER.slice(), BLOCK_RECORD: t.BLOCK_RECORD.slice() } }; this.tabs.b[kind].push(tags); }
+  table(kind, tags) { const t = E.doc.tableAdds; this.tabs ||= { a: { ...t }, b: { LAYER: t.LAYER.slice(), BLOCK_RECORD: t.BLOCK_RECORD.slice(), STYLE: t.STYLE.slice() } }; this.tabs.b[kind].push(tags); }
 }
 function applyTx(tx, side) {
   const d = E.doc;
   for (const [k, v] of tx.recs) { const r = v[side]; if (r) { d.recs.set(k, r); if (!E.known.has(k)) { E.known.add(k); d.order.push(k); } } else d.recs.delete(k); }
   for (const [k, v] of tx.blocks) { const b = v[side]; if (b) { d.blocks.set(k, b); if (!d.blockOrder.includes(k)) d.blockOrder.push(k); } else d.blocks.delete(k); }
   if (tx.tabs) d.tableAdds = tx.tabs[side];
+  if (tx.edits) d.tableEdits = tx.edits[side];
 }
 function commit(tx) {
   const run = async () => {
-    if (!tx.recs.size && !tx.tabs) return [];
+    if (!tx.recs.size && !tx.tabs && !tx.edits) return [];
     applyTx(tx, 'b');
     try { await refresh([...tx.recs.keys()], !!tx.tabs); }
     catch (err) { applyTx(tx, 'a'); await reload().catch(() => { }); readLayers(); throw new Error('修改沒有套用：' + (err.message || err)); }
@@ -318,8 +338,9 @@ function hatchFree(t) { // 解除填充線與邊界物件的關聯
 }
 const hatchRefs = (t) => { const r = []; let s = false; for (let i = 0; i < t.length; i += 2) { if (t[i] === 91) s = true; else if (t[i] === 75) s = false; else if (s && t[i] === 330) r.push(t[i + 1].trim().toUpperCase()); } return r; };
 
-async function transformSel(recs, Trel, label, copy) {
-  const T = absT(Trel), tx = new Tx(`${label} ${recs.length} 個物件`), map = new Map(), leaders = [], keys = new Set(recs.map(r => r.key)); let bad = 0;
+async function transformSel(recs, Trel, label, copy) { // Trel 可以是陣列：一次複製多份（陣列）
+  const tx = new Tx(`${label} ${recs.length} 個物件`), keys = new Set(recs.map(r => r.key)), all = []; let bad = 0;
+  for (const T1 of Array.isArray(Trel) ? Trel : [Trel]) { const T = absT(T1), map = new Map(), leaders = [];
   for (const r of recs) {
     const cur = E.doc.recs.get(r.key) || r;
     let t = transformRec(E.doc.tagsOf(cur), T); if (!t) { bad++; continue; }
@@ -328,13 +349,14 @@ async function transformSel(recs, Trel, label, copy) {
     if (r.t === 'HATCH' && (copy || hatchRefs(t).some(h => !keys.has(h)))) t = hatchFree(t);
     if (copy && r.t === 'IMAGE' && get(t, 360) !== undefined) set(t, 360, '0');
     const key = copy ? get(t, 5).toUpperCase() : r.key;
-    const nr = { key, t: r.t, tags: t, paper: false }; map.set(r.key, key); if (copy && r.t === 'LEADER') leaders.push(nr);
+    const nr = { key, t: r.t, tags: t, paper: false, asIs: 1 }; map.set(r.key, key); if (copy && r.t === 'LEADER') leaders.push(nr);
     tx.put(nr);
   }
   for (const l of leaders) { const a = get(l.tags, 340); if (a !== undefined) { const m = map.get(a.trim().toUpperCase()); set(l.tags, 340, m || '0'); if (!m) set(l.tags, 73, '3'); } }
+  all.push(...map.values()); }
   if (bad) msg(`⚠ ${bad} 個物件無法${label}，已略過（例如傾斜平面上的物件）。`, 'err');
   await commit(tx);
-  return [...map.values()];
+  return all;
 }
 
 // ================================================================ 拖曳預覽
@@ -362,6 +384,8 @@ const ALIASES = {
   M: 'EMOVE', MOVE: 'EMOVE', CO: 'ECOPY', CP: 'ECOPY', COPY: 'ECOPY', RO: 'EROTATE', ROTATE: 'EROTATE', SC: 'ESCALE', SCALE: 'ESCALE', MI: 'EMIRROR', MIRROR: 'EMIRROR',
   E: 'EERASE', ERASE: 'EERASE', DEL: 'EERASE', DELETE: 'EERASE', L: 'ELINE', LINE: 'ELINE', PL: 'EPLINE', PLINE: 'EPLINE', REC: 'ERECT', RECTANG: 'ERECT', RECTANGLE: 'ERECT', C: 'ECIRCLE', CIRCLE: 'ECIRCLE',
   A: 'EARC', ARC: 'EARC', T: 'ETEXT', DT: 'ETEXT', TEXT: 'ETEXT', DTEXT: 'ETEXT', MT: 'ETEXT', MTEXT: 'ETEXT', PO: 'EPOINT', POINT: 'EPOINT', ED: 'ETEXTEDIT', TEXTEDIT: 'ETEXTEDIT', DDEDIT: 'ETEXTEDIT',
+  O: 'EOFFSET', OFFSET: 'EOFFSET', TR: 'ETRIM', TRIM: 'ETRIM', EX: 'EEXTEND', EXTEND: 'EEXTEND', F: 'EFILLET', FILLET: 'EFILLET', CHA: 'ECHAMFER', CHAMFER: 'ECHAMFER', AR: 'EARRAY', ARRAY: 'EARRAY',
+  X: 'EEXPLODE', EXPLODE: 'EEXPLODE', J: 'EJOIN', JOIN: 'EJOIN', H: 'EHATCH', BH: 'EHATCH', HATCH: 'EHATCH', I: 'EINSERT', INSERT: 'EINSERT', B: 'EBLOCK', BLOCK: 'EBLOCK', S: 'ESTRETCH', STRETCH: 'ESTRETCH', BR: 'EBREAK', BREAK: 'EBREAK',
   MA: 'EMATCH', MATCHPROP: 'EMATCH', U: 'EUNDO', UNDO: 'EUNDO', REDO: 'EREDO', SAVE: 'ESAVE', QSAVE: 'ESAVE', SAVEAS: 'ESAVE', DXFOUT: 'ESAVE', SAVEDXF: 'ESAVE',
 };
 export function init(k) {
@@ -470,6 +494,7 @@ export function init(k) {
     await changeProp(recs, p, '複製性質'); done(`已套用到 ${recs.length} 個物件。`);
   });
   def('ENEWLAYER', '新增圖層', newLayer);
+  def('EFONT', '字型檢查與替換（避免別台電腦變亂碼）', fontCheck);
 
   // ---- 文字
   def('ETEXTEDIT', '修改文字、圖塊屬性', async () => {
@@ -537,6 +562,9 @@ export function init(k) {
   });
   def('EPOINT', '畫點（真正的圖面物件）', async () => { let n = 0; for (;;) { const p = await K.getPoint('指定點位置 <結束>:'); if (!p || p.kw) break; const c = W(p); await add('點', ent('POINT', [['AcDbPoint', 10, num(c[0]), 20, num(c[1]), 30, '0.0']])); n++; } if (n) done(`已畫 ${n} 個點。`); });
   def('EGRIP', '', gripRun);
+  // ---- 進階修改（用到才載入 modify.js）
+  for (const [n, f, d] of [['EOFFSET', 'offset', '偏移（平行複製，路寬、管溝邊線）'], ['ETRIM', 'trim', '修剪（點要剪掉的部分）'], ['EEXTEND', 'extend', '延伸到最近的邊界'], ['EFILLET', 'fillet', '圓角（半徑 0＝接成直角）'], ['ECHAMFER', 'chamfer', '倒角'], ['EARRAY', 'array', '陣列（矩形、環形、沿線）'],
+    ['EEXPLODE', 'explode', '分解（聚合線、圖塊、標註）'], ['EJOIN', 'join', '接合成聚合線'], ['EHATCH', 'hatch', '填充（點封閉區域內部）'], ['EINSERT', 'insert', '插入圖塊'], ['EBLOCK', 'mkblock', '建立圖塊'], ['ESTRETCH', 'stretch', '拉伸（框選頂點移動）'], ['EBREAK', 'brk', '打斷']]) def(n, d, async () => (await import('./modify.js'))[f](core));
   K.def('ESAVE', [], async () => { if (!E) { msg('目前沒有編輯內容。', 'err'); return; } await save(); }, true, '另存 DXF（含修改）');
   bindUI();
 }
@@ -586,7 +614,7 @@ async function changeProp(recs, p, label) {
       if (p.lt !== undefined) setCommon(t, 6, /^bylayer$/i.test(p.lt) ? null : p.lt);
       if (p.lw !== undefined && E.doc.version >= 'AC1015') setCommon(t, 370, +p.lw === -1 ? null : String(p.lw));
     });
-    tx.put({ key: r.key, t: r.t, tags: parts.flat(), paper: r.paper });
+    tx.put({ key: r.key, t: r.t, tags: parts.flat(), paper: r.paper, asIs: 1 });
   }
   await commit(tx);
 }
@@ -657,6 +685,24 @@ async function editText(ei) {
   const tx = new Tx('修改文字'); tx.put({ key: r.key, t: r.t, tags: parts.flat(), paper: r.paper }); await commit(tx); msg('已修改文字。', 'res');
 }
 function dblclick(ei) { const t = S.D.ents[ei]?.t; if (/^(TEXT|MTEXT|ATTDEF)$/.test(t) || (t === 'INSERT' && S.D.ents[ei].p?.attrs?.length)) { S.sel.clear(); S.sel.add(ei); updateSelectionUI(); K.run('ETEXTEDIT'); return true; } return false; }
+
+// ================================================================ 字型檢查
+const SHX_IN = /^(txt|monotxt|simplex|complex|italic[cht]?|roman[cdst]|script[cs]|gothic[egi]|greek[cs]|isocp\d?|isoct\d?|iso|syastro|symap|symath|symeteo|symusic|gdt|amgdt|ltypeshp|chineset|gbcbig|bigfont|extfont2?|whgtxt|whgdtxt|whtgtxt|whtmtxt|special|gbenor|gbeitc|dim|)$/i;
+const TTF_IN = /^(arial|calibri|cambria|times|tahoma|verdana|cour|consola|segoe|symbol|wingdings|webdings|kaiu|mingliu|msjh|msyh|simsun|simhei|gdt|isocp|romans?|simplex|txt)/i;
+const bn = (f) => f.split(/[\\/]/).pop();
+function risk(s, cj) { const f = bn(s.font), b = bn(s.big), ttf = /\.(ttf|ttc|otf)$/i.test(f) || (!/\.shx$/i.test(f) && CJK_TTF.test(f)), n = f.replace(/\.\w+$/, ''), m = b.replace(/\.\w+$/, '');
+  if (ttf) return TTF_IN.test(n) || CJK_TTF.test(n) ? (cj && !CJK_TTF.test(n) ? ['w', '字型沒有中文，AutoCAD 會自動找字代替'] : ['ok', '沒問題']) : ['bad', '不是 Windows 內建字型，別台電腦可能會變樣'];
+  if (b && !SHX_IN.test(m)) return ['bad', `${b} 不是 AutoCAD 內建，沒裝的電腦會變亂碼`]; if (!SHX_IN.test(n)) return ['bad', `${f} 不是 AutoCAD 內建，沒裝的電腦會變樣`]; if (cj && !b) return ['bad', '沒有中文字型，中文會變成 ???']; return ['ok', '沒問題']; }
+async function fontCheck() {
+  await E.q; const d = E.doc, use = new Map(); const see = (r) => { if (!/^(TEXT|MTEXT|INSERT|ATTDEF)$/.test(r.t)) return; for (const t of DxfDoc.split(d.tagsOf(r))) { if (!/^(TEXT|MTEXT|ATTRIB|ATTDEF)$/.test(t[1].trim())) continue; const k = (get(t, 7) || 'Standard').trim().toUpperCase(), u = use.get(k) || { n: 0, c: 0 }; u.n++; let s = ''; for (let i = 2; i < t.length; i += 2) if (t[i] === 1 || t[i] === 3) s += t[i + 1]; if (hasCJK(dec(s))) u.c++; use.set(k, u); } };
+  for (const r of d.recs.values()) see(r); for (const b of d.blocks.values()) for (const r of b.recs) see(r);
+  const L = styles().map(s => { const u = use.get(s.raw.trim().toUpperCase()) || { n: 0, c: 0 }; return { s, u, r: risk(s, u.c > 0) }; }).filter(x => x.u.n).sort((a, b) => (b.r[0] === 'bad') - (a.r[0] === 'bad') || b.u.n - a.u.n); const bad = L.filter(x => x.r[0] === 'bad').length;
+  if (!L.length) { msg('這張圖沒有文字。'); return; } const FT = [['', '不換'], ['kaiu.ttf', '標楷體'], ['msjh.ttc', '微軟正黑體'], ['mingliu.ttc', '細明體']];
+  const v = await new Promise((res) => { let o = null; const x = K.dialog('字型檢查', `<p style="margin:0 0 6px">${bad ? `有 ${bad} 個文字樣式用到別台電腦可能沒有的字型。換成 Windows 內建字型後另存，別人開圖就不會變亂碼。` : '這張圖用到的字型都沒問題。'}</p><div class="tablebox" style="max-height:46vh"><table class="ltab"><tr><th>樣式</th><th>字型</th><th>文字數</th><th>狀況</th><th>換成</th></tr>${L.map((y, i) => `<tr><td>${esc(y.s.name)}</td><td>${esc([bn(y.s.font), bn(y.s.big)].filter(Boolean).join('＋') || '（未設定）')}</td><td class="num">${y.u.n.toLocaleString()}</td><td${y.r[0] === 'bad' ? ' style="color:#fb923c"' : ''}>${esc(y.r[1] + (y.r[0] === 'bad' && y.s.flags & 4 ? '（直書，換字型會變橫書，建議在 AutoCAD 處理）' : ''))}</td><td><select data-i="${i}">${FT.map(([f, t]) => `<option value="${f}"${(y.r[0] === 'bad' && !(y.s.flags & 4) ? 'kaiu.ttf' : '') === f ? ' selected' : ''}>${t}</option>`).join('')}</select></td></tr>`).join('')}</table></div><p class="small muted" style="margin:6px 0 0">只改文字樣式，文字內容、位置、字高都不變；字寬可能略有不同。</p>`, `<button class="btn" data-ok>${bad ? '替換' : '套用'}</button><button class="btn" data-no>關閉</button>`, { width: 720, onClose: () => res(o) }); x.el.querySelector('[data-ok]').onclick = () => { o = [...x.el.querySelectorAll('[data-i]')].map(q => [L[+q.dataset.i], q.value]).filter(q => q[1]); x.close(); }; x.el.querySelector('[data-no]').onclick = x.close; });
+  if (!v || !v.length) return; const tx = new Tx(`替換 ${v.length} 個文字樣式的字型`), ed = new Map(d.tableEdits);
+  for (const [{ s }, f] of v) { let t = s.tags.slice(); const i = t.findIndex((c, q) => q % 2 === 0 && c >= 1000); if (i >= 0) t = t.slice(0, i); set(t, 3, f); set(t, 4, ''); const ad = d.tableAdds.STYLE.indexOf(s.tags); if (ad >= 0) { tx.tabs ||= { a: { ...d.tableAdds }, b: { ...d.tableAdds, STYLE: d.tableAdds.STYLE.slice() } }; tx.tabs.b.STYLE[ad] = t; } else ed.set('STYLE|' + s.raw.toUpperCase(), t); }
+  tx.edits = { a: d.tableEdits, b: ed }; await commit(tx); msg(`已替換 ${v.length} 個文字樣式的字型。按 Ctrl+S 另存 DXF 後，再給別人開。`, 'res');
+}
 
 // ================================================================ 夾點
 let gCache = { sel: null, g: [] };
@@ -798,3 +844,8 @@ function bindUI() {
   document.addEventListener('visibilitychange', () => { if (document.hidden && E && E.dirty) { clearTimeout(E.dt); saveDraft(E); } });
 }
 export const _t = { get E() { return E; }, output: () => output() }; // 測試用
+
+// 給 modify.js 用的內部工具
+const core = {
+  get K() { return K; }, get E() { return E; }, Tx, commit, W, O, ent, poly, enc, dec, rawLayer, entEnd, transformSel, pickRecs, ghost, step, done, rehandle, hatchFree, arc3, angOf,
+};

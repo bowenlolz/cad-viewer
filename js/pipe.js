@@ -1,14 +1,15 @@
 // 道路管線工具：標樁號、縱斷面圖、節點編號、管線匯整表、測量點連線、測量成果表。用到才載入。
 import { S, msg, esc, toScreen, theme, UNIT_M, LENK, fmtN, updateSelectionUI, drawToTWD97, zoomTo, app } from './app.js';
 let K; const store = app.store;
-const perM = () => 1 / LENK();                       // 每公尺幾個圖面單位
+export const perM = () => 1 / LENK();                       // 每公尺幾個圖面單位
 const nice = (m) => { const neg = m < 0; m = Math.abs(m); let k = Math.floor((m + 5e-4) / 1000), r = m - k * 1000; if (r < 5e-4) r = 0; const i = Math.abs(r - Math.round(r)) < 5e-4; return `${neg ? '-' : ''}${k}K+${i ? String(Math.round(r)).padStart(3, '0') : r.toFixed(2).padStart(6, '0')}`; };
 const paint = async (label) => (await K.loadEdit()).painter(K, label);
 const V = (d, id) => d.el.querySelector(id);
 const readable = (a) => { const r = S.view.r || 0, t = Math.cos(a - r); return t < -1e-6 ? a + Math.PI : a; };
 
 // 表單：回傳欄位值；記住上次的設定
-function form(title, key, html, foot, opts = {}) {
+export const setKit = (k) => { K = k; };
+export function form(title, key, html, foot, opts = {}) {
   return new Promise((res) => {
     let out = null; const d = K.dialog(title, `<div class="pform">${html}</div>`, foot || '<button class="btn" data-ok>確定</button><button class="btn" data-no>取消</button>', { width: opts.width || 440, onClose: () => res(out) });
     const last = store.get('pf:' + key, {}); const F = [...d.el.querySelectorAll('[name]')];
@@ -19,8 +20,8 @@ function form(title, key, html, foot, opts = {}) {
     opts.setup && opts.setup(d, read); d.place();
   });
 }
-const num = (n, l, v, u = '', w = 80) => `<label class="pf">${l}<span><input name="${n}" value="${v}" inputmode="decimal" style="width:${w}px">${u}</span></label>`;
-const pos = (...n) => (v) => { for (const [k, l] of n) if (!(+v[k] > 0)) return `「${l}」請輸入大於 0 的數字`; return null; };
+export const num = (n, l, v, u = '', w = 80) => `<label class="pf">${l}<span><input name="${n}" value="${v}" inputmode="decimal" style="width:${w}px">${u}</span></label>`;
+export const pos = (...n) => (v) => { for (const [k, l] of n) if (!(+v[k] > 0)) return `「${l}」請輸入大於 0 的數字`; return null; };
 
 // ================================================================ 標樁號
 async function centerline() {

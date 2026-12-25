@@ -115,7 +115,7 @@ function def(name, aliases, fn, needDoc = true) {
   CMDS[name] = { name, fn, needDoc };
   for (const a of aliases) ALIAS[a] = name;
 }
-const EDIT_ONLY = new Set('MOVE COPY ROTATE RO SCALE SC MIRROR MI ERASE ARC A TEXT DT T MTEXT MT POINT PO TEXTEDIT ED MATCHPROP MA'.split(' '));
+const EDIT_ONLY = new Set('MOVE COPY ROTATE RO SCALE SC MIRROR MI ERASE ARC A TEXT DT T MTEXT MT POINT PO TEXTEDIT ED MATCHPROP MA OFFSET TRIM TR EXTEND EX FILLET F CHAMFER CHA ARRAY AR EXPLODE X JOIN J HATCH INSERT I BLOCK B STRETCH S BREAK BR'.split(' '));
 export async function runCommand(text, repeat, fromBtn) {
   const parts = text.trim().split(/\s+/);
   let name = parts[0].toUpperCase().replace(/^[_.'-]+/, '');
@@ -448,7 +448,7 @@ def('MKT', ['MKTEXT', 'NOTE'], async () => {
 let editMod = null;
 const loadEdit = async () => editMod || (editMod = await import('./edit.js'));
 const editKit = () => ({
-  getPoint, getSelection, ortho: applyOrtho, rubberLine, rubberPoly, dialog, textDialog: textInputDialog, download, setLayout, crsChip: updateCrsChip,
+  getPoint, getSelection, ask, pathOfPrim, ortho: applyOrtho, rubberLine, rubberPoly, dialog, textDialog: textInputDialog, download, setLayout, crsChip: updateCrsChip,
   run: (t) => runCommand(t), cmd: (n) => CMDS[n].fn([]),
   def: (name, al, fn, nd, desc) => { def(name, al, fn, nd); CMDS[name].edit = true; if (desc) CMD_DESC[name] = desc; },
 });
@@ -463,6 +463,7 @@ def('PNODE', ['節點', '節點編號', 'NODE'], pipeCmd('pnode'));
 def('PIPETABLE', ['管線匯整', '管線匯整表', '數量表', 'QTY'], pipeCmd('pipetable'));
 def('RTKLINE', ['測量點連線', '竣工連線', 'ASBUILT'], pipeCmd('rtkline'));
 def('PRESULT', ['測量成果表', '成果表'], pipeCmd('presult'));
+def('FONTCHK', ['字型檢查', '字型', 'STYLE', 'ST', 'FONT', 'FONTALT'], async () => { const m = await loadEdit(); await m.toggle(editKit(), true); if (S.edit) await CMDS.EFONT.fn([]); });
 def('NEW', ['QNEW', '新增', '新圖'], async () => (await loadEdit()).newDrawing(editKit()), false);
 def('SAVE', ['QSAVE', 'SAVEAS', '存檔', '另存'], async () => {
   const m = await loadEdit(); m.init(editKit());
@@ -509,7 +510,7 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   if (!w) location.href = url;
 }, false);
 def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '1.10.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.11.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -2542,7 +2543,7 @@ async function closeDoc() {
 
 // ---- 指令自動完成
 const CMD_DESC = {
-  STAMARK: '自動標樁號（沿中心線）', PROFILE: '縱斷面圖（貼上 Excel 或用測量點產生）', PNODE: '節點編號 ①②③（竣工圖）', PIPETABLE: '管線匯整表、數量統計（匯出 Excel）', RTKLINE: '測量點連線成竣工圖', PRESULT: '管線／孔蓋測量成果表（CSV、Excel）',
+  FONTCHK: '字型檢查與替換（避免別台電腦變亂碼）', STAMARK: '自動標樁號（沿中心線）', PROFILE: '縱斷面圖（貼上 Excel 或用測量點產生）', PNODE: '節點編號 ①②③（竣工圖）', PIPETABLE: '管線匯整表、數量統計（匯出 Excel）', RTKLINE: '測量點連線成竣工圖', PRESULT: '管線／孔蓋測量成果表（CSV、Excel）',
   EDIT: '編輯模式（移動、複製、旋轉、縮放、鏡射、刪除、改圖層／文字、畫線）', NEW: '新增空白圖', SAVE: '另存 DXF（含編輯內容）', OPEN: '開啟圖檔', SAMPLE: '載入範例圖檔（道路管線 TWD97）', ZOOM: '縮放（E 實際範圍 / W 視窗 / P 前一個）', PAN: '即時平移', REGEN: '重生', THEME: '背景顏色',
   MEA: '量長度（連續點選，顯示各段與合計）', OLEN: '物件長度（點選線、聚合線、弧，可累加）', PLEN: '沿線長度（沿著管線量兩點間長度）', PT: '點位（標示 P1、P2… 座標）', PTLIST: '點位表（複製到 Excel、CSV、定位）', GOTO: '輸入座標定位',
   RTK: '匯入 RTK 測量點（CSV / TXT：點號, E, N, 高程, 代碼）', RTKLIST: '測量點表（搜尋、代碼篩選、匯出 CSV / DXF）',
@@ -2878,7 +2879,7 @@ function optionsDialog() {
 // ---- 說明
 function helpDialog() {
   const rows = [
-    ['EDIT', '', '編輯模式開 / 關（開啟後 M 移動、CO 複製、RO 旋轉、SC 縮放、MI 鏡射、E 刪除、L 線、PL 聚合線、T 文字、ED 改文字）'], ['NEW', '', '新增空白圖'], ['STAMARK / PROFILE', '', '標樁號 / 縱斷面圖'], ['PNODE / PIPETABLE', '', '節點編號 / 管線匯整表'], ['RTKLINE / PRESULT', '', '測點連線 / 測量成果表'], ['SAVE', 'Ctrl+S', '另存 DXF'],
+    ['EDIT', '', '編輯模式開 / 關（開啟後 M 移動、CO 複製、RO 旋轉、SC 縮放、MI 鏡射、E 刪除、L 線、PL 聚合線、T 文字、ED 改文字）'], ['O / TR / EX', '', '偏移 / 修剪 / 延伸（編輯模式）'], ['F / CHA / AR', '', '圓角 / 倒角 / 陣列'], ['S / BR / J / X', '', '拉伸 / 打斷 / 接合 / 分解'], ['H / I / B', '', '填充 / 插入圖塊 / 建立圖塊'], ['FONTCHK', '', '字型檢查與替換'], ['NEW', '', '新增空白圖'], ['STAMARK / PROFILE', '', '標樁號 / 縱斷面圖'], ['PNODE / PIPETABLE', '', '節點編號 / 管線匯整表'], ['RTKLINE / PRESULT', '', '測點連線 / 測量成果表'], ['SAVE', 'Ctrl+S', '另存 DXF'],
     ['OPEN', 'Ctrl+O', '開啟 DWG / DXF'], ['Z / ZOOM', 'Z E、Z W、Z P', '實際範圍 / 視窗 / 前一個'], ['P / PAN', '中鍵拖曳', '即時平移'],
     ['RTK', '', '匯入 RTK 測量點'], ['RTKLIST', '', '測量點表'],
     ['STA', '', '樁號查詢 / 跳樁號'], ['GPS', '', '我的位置'], ['MLOG', '', '量測紀錄表'],

@@ -114,6 +114,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
   <a href="#select">快速選取與屬性擷取</a>
   <a href="#views">旋轉畫面、視圖、配置</a>
   <a href="#edit">編輯圖面（編輯模式）</a>
+  <a href="#font">字型檢查（避免變亂碼）</a>
   <a href="#pipe">道路管線工具</a>
   <a href="#draw">標註層繪圖</a>
   <a href="#calib">比例校正</a>
@@ -353,6 +354,14 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <tr><td>鏡射</td><td><code>MI</code></td><td>點鏡射線兩點，文字會保持可讀</td></tr>
 <tr><td>刪除</td><td><code>E</code> 或 Delete</td><td>先選物件再按</td></tr>
 <tr><td>拉伸端點、頂點</td><td>點藍色夾點</td><td>點一下夾點，再點新位置</td></tr>
+<tr><td>偏移</td><td><code>O</code></td><td>輸入距離 → 選線 → 點哪一側。畫路寬、管溝邊線最快</td></tr>
+<tr><td>修剪、延伸</td><td><code>TR</code>、<code>EX</code></td><td>直接點要剪掉的部分，或點靠近要延伸的那一端。畫面上所有線都當邊界，不必先選</td></tr>
+<tr><td>圓角、倒角</td><td><code>F</code>、<code>CHA</code></td><td>選兩條線；<code>R</code>／<code>D</code> 設半徑或距離，半徑 0 會接成尖角，<code>P</code> 處理整條聚合線</td></tr>
+<tr><td>陣列</td><td><code>AR</code></td><td>矩形、環形、沿線（路燈、人孔、標線等間距排列）</td></tr>
+<tr><td>拉伸、打斷</td><td><code>S</code>、<code>BR</code></td><td>框選端點後移動；在兩點之間斷開</td></tr>
+<tr><td>接合、分解</td><td><code>J</code>、<code>X</code></td><td>把相連的線、弧接成聚合線；把聚合線、圖塊、標註拆開</td></tr>
+<tr><td>填充</td><td><code>H</code></td><td>點封閉區域內部，會同時顯示面積。實心、斜線、交叉、水平線、方格</td></tr>
+<tr><td>圖塊</td><td><code>I</code>、<code>B</code></td><td>插入圖內的圖塊（有屬性會要求填寫），或把選取的物件做成圖塊</td></tr>
 <tr><td>改文字、圖塊屬性</td><td><code>ED</code> 或連點兩下</td><td>人孔編號這類圖塊屬性也可以改</td></tr>
 <tr><td>改圖層、顏色、線型、線寬</td><td>編輯頁籤的選單</td><td>有選取時改選取的物件；沒選取時設定之後畫的物件</td></tr>
 <tr><td>複製性質、新圖層</td><td><code>MA</code>、按鈕</td><td>把一個物件的設定套到其他物件</td></tr>
@@ -368,6 +377,16 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <li><b>鎖定圖層</b>的物件不能改。3D 實體、面域只能刪除；表格、多重引線只能移動和刪除（多重引線可複製）。</li>
 <li>配置（圖紙空間）裡的物件目前不能編輯。</li>
 <li>重要圖檔第一次使用時，請先用 AutoCAD 打開另存的 DXF 確認內容，再交給別人。</li>
+</ul>
+</section>
+
+<section id="font">
+<h2>字型檢查（避免變亂碼）</h2>
+<p>本工具顯示文字時用電腦內建字型，所以圖檔缺字型也看得到中文。但同一張圖拿到別台電腦的 AutoCAD 開，如果用了 <code>stsl.shx</code>、<code>china.shx</code>、<code>dayump.shx</code> 這類非內建字型，就會變亂碼或 <code>???</code>。</p>
+<ul>
+<li>按「編輯」頁籤的<b>字型檢查</b>（<code>FONTCHK</code>），會列出每個文字樣式的字型、使用數量和狀況。</li>
+<li>有風險的預設換成標楷體，也可改選微軟正黑體、細明體。按「替換」後用 Ctrl+S 另存 DXF，再給別人。</li>
+<li>文字內容、位置、字高不變，字寬可能略有不同。</li>
 </ul>
 </section>
 
@@ -545,7 +564,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 
 <section id="faq">
 <h2>常見問題</h2>
-<details><summary>中文變成亂碼</summary><p>到右下角「編碼」改選 Big5（舊圖多半是 Big5）或 UTF-8，會自動重新讀取。</p></details>
+<details><summary>中文變成亂碼</summary><p>在 AutoCAD 裡變亂碼或 ???，多半是缺字型，請看<a href="#font">字型檢查</a>。在本工具裡就看到亂碼，則是編碼問題：到右下角「編碼」改選 Big5（舊圖多半是 Big5）或 UTF-8，會自動重新讀取。</p></details>
 <details><summary>量出來的長度差了 1000 倍</summary><p>圖面單位判斷錯了。到右下角單位選單改成正確的 mm / cm / m（只影響換算，不會改到圖）。</p></details>
 <details><summary>iPhone 選檔案時 DWG 是灰色的</summary><p>請確認是從「加入主畫面」的 App 或 Safari 開啟最新版；新版已取消副檔名限制。也可以先把檔案存到「檔案」App 再選。</p></details>
 <details><summary>開大型 DWG 時當掉或很久</summary><p>大圖會花比較久解析（約數秒到十幾秒）。iPhone 記憶體較小，非常大的圖（數十 MB 以上）可能開不起來，建議用 iPad 或電腦。</p></details>
@@ -571,7 +590,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <p>原始碼：<a href="https://github.com/bowenlolz/cad-viewer">github.com/bowenlolz/cad-viewer</a>（GPL-3.0）。DWG 解析使用 libredwg-web。</p>
 </section>
 
-<footer>CAD 看圖 1.10.0 使用說明　·　<a href="../">開啟 CAD 看圖</a>　·　<a href="https://github.com/bowenlolz/cad-viewer">GitHub</a></footer>
+<footer>CAD 看圖 1.11.0 使用說明　·　<a href="../">開啟 CAD 看圖</a>　·　<a href="https://github.com/bowenlolz/cad-viewer">GitHub</a></footer>
 </main>
 </div>
 

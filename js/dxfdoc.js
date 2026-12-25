@@ -34,8 +34,8 @@ export class DxfDoc {
     this.order = [];           // 模型／圖紙空間物件的繪製順序（含已刪除的）
     this.blocks = new Map();   // 大寫名稱 → {name, s, e, tags?, recs:[rec]}
     this.blockOrder = [];
-    this.tableAdds = { LAYER: [], BLOCK_RECORD: [] }; // 新增的表格項目（tags）
-    this.tableEdits = new Map(); // 圖層名稱（大寫）→ 改過的 tags
+    this.tableAdds = { LAYER: [], BLOCK_RECORD: [], STYLE: [] }; // 新增的表格項目（tags）
+    this.tableEdits = new Map(); // 「表格|名稱（大寫）」→ 改過的 tags
     this.scan();
   }
   scan() {
@@ -146,7 +146,7 @@ export class DxfDoc {
   static split(tags) { const out = []; for (let i = 0; i < tags.length; i += 2) { if (tags[i] === 0) out.push([]); out[out.length - 1].push(tags[i], tags[i + 1]); } return out; }
   layerTags(name) {
     const k = name.toUpperCase();
-    if (this.tableEdits.has(k)) return this.tableEdits.get(k);
+    if (this.tableEdits.has('LAYER|' + k)) return this.tableEdits.get('LAYER|' + k);
     const e = this.tables.LAYER?.entries?.find(x => x.name.toUpperCase() === k);
     if (e) return readTags(this.u8, e.s, e.e);
     return this.tableAdds.LAYER.find(t => (get(t, 2) || '').toUpperCase() === k) || null;
@@ -177,11 +177,11 @@ export class DxfDoc {
       } else if (S.name === 'TABLES') {
         let at = S.s;
         const ops = [];
-        for (const T of ['LAYER', 'BLOCK_RECORD']) {
+        for (const T of ['LAYER', 'BLOCK_RECORD', 'STYLE']) {
           const tb = this.tables[T]; if (!tb) continue;
           const add = this.tableAdds[T];
           if (add.length && tb.cnt) { const v = parseInt(latin(u8, tb.cnt.s, tb.cnt.e), 10) || 0; ops.push([tb.cnt.s, tb.cnt.e, String(v + add.length)]); }
-          if (T === 'LAYER') for (const en of tb.entries) { const ed = this.tableEdits.get(en.name.toUpperCase()); if (ed) ops.push([en.s, en.e, tagsTxt(ed)]); }
+          if (T !== 'BLOCK_RECORD') for (const en of tb.entries) { const ed = this.tableEdits.get(T + '|' + en.name.toUpperCase()); if (ed) ops.push([en.s, en.e, tagsTxt(ed)]); }
           if (add.length) ops.push([tb.end, tb.end, add.map(tagsTxt).join('')]);
         }
         ops.sort((a, b) => a[0] - b[0]);
