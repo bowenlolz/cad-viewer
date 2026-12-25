@@ -42,6 +42,7 @@ export const S = {
   W: 0, H: 0, dpr: 1,
   sel: new Set(),          // 選取的頂層物件
   markups: [], redo: [],
+  xrefs: [],               // 套疊的底圖（外部參考）
   units: 'mm',
   mouse: null,             // {sx, sy} 螢幕座標
   snap: null,              // 目前鎖點
@@ -249,6 +250,7 @@ export async function loadBuffer(saveRecent = true, f = S.file) {
     S.file = f;
     try { setDoc(m.res); } catch (err) { if (S.D !== m.res) S.file = previous; throw err; }
     if (saveRecent) recentSave(f);
+    if (S.onDoc) setTimeout(S.onDoc, 0);
     const D = S.D;
     const sec = ((performance.now() - t0) / 1000).toFixed(1);
     msg(`已開啟 ${f.name}（${(f.size / 1048576).toFixed(2)} MB，${D.ents.length.toLocaleString()} 個物件，${D.layers.length} 個圖層，${sec} 秒）`, 'res');
@@ -347,6 +349,9 @@ export async function draftPut(key, buf, info) {
   store.set('drafts', l);
 }
 export const draftGet = (key) => idbReq('data', 'readonly', st => st.get('draft:' + key)).catch(() => null);
+export const blobPut = (key, buf) => idbReq('data', 'readwrite', st => st.put({ key, buf }));
+export const blobGet = (key) => idbReq('data', 'readonly', st => st.get(key)).catch(() => null);
+export const blobDel = (key) => idbReq('data', 'readwrite', st => st.delete(key));
 export async function draftDel(key) { store.set('drafts', draftList().filter(d => d.key !== key)); await idbReq('data', 'readwrite', st => st.delete('draft:' + key)).catch(() => { }); }
 export async function renderRecent() {
   const el = $('#recentList'); if (!el) return;
@@ -423,21 +428,24 @@ export function indexSet(D) {
   D.tiles = D.tiles.filter(T => T.prims.length || T.texts.length);
 }
 
+// 圖面單位。座標數值像台灣 TM2 → 以座標為準：很多圖用 AutoCAD 公制樣板開（檔頭寫 mm）卻以 m 畫，只看檔頭會差 1000 倍
+export function guessUnits(D) {
+  const w = Math.max(D.ext[2] - D.ext[0], 1e-9), h = Math.max(D.ext[3] - D.ext[1], 1e-9);
+  const bc = bodyCenter(D), cx0 = bc[0] + D.origin[0], cy0 = bc[1] + D.origin[1];
+  const hdrU = { 1: 'in', 2: 'ft', 4: 'mm', 5: 'cm', 6: 'm' }[D.info.insunits] || null;
+  const twU = ['m', 'mm', 'cm'].find(u => isTWD97(cx0 * UNIT_M[u], cy0 * UNIT_M[u])) || null;
+  return { u: twU || hdrU || (Math.hypot(w, h) > 20000 ? 'mm' : 'm'), note: twU && hdrU && twU !== hdrU ? hdrU : null };
+}
+
 function setDoc(D) {
   indexSet(D);
-  const w = Math.max(D.ext[2] - D.ext[0], 1e-9), h = Math.max(D.ext[3] - D.ext[1], 1e-9);
+  S.xrefs = [];
   S.layout = null; S.modelView = null;
   for (const L of D.layoutSets || []) if (!L.empty) { L.layers = D.layers; L.ltypes = D.ltypes; }
   D.layerSaved = null;
   // 單位
-  const iu = D.info.insunits;
   const fkey = S.file ? S.file.name + ':' + S.file.size : null;
-  const bc = bodyCenter(D), cx0 = bc[0] + D.origin[0], cy0 = bc[1] + D.origin[1];
-  const hdrU = { 1: 'in', 2: 'ft', 4: 'mm', 5: 'cm', 6: 'm' }[iu] || null;
-  // 座標數值像台灣 TM2 → 以座標為準。很多圖用 AutoCAD 公制樣板開（檔頭寫 mm）卻以 m 畫，只看檔頭會差 1000 倍
-  const twU = ['m', 'mm', 'cm'].find(u => isTWD97(cx0 * UNIT_M[u], cy0 * UNIT_M[u])) || null;
-  S.units = twU || hdrU || (Math.hypot(w, h) > 20000 ? 'mm' : 'm');
-  S.unitNote = twU && hdrU && twU !== hdrU ? hdrU : null;
+  const gu = guessUnits(D); S.units = gu.u; S.unitNote = gu.note;
   const savedU = fkey ? store.get('unit:' + fkey, null) : null;
   if (savedU && UNIT_M[savedU]) { S.units = savedU; S.unitNote = null; }
   $('#unitSel').value = S.units;
@@ -555,7 +563,7 @@ export function zoomTo(b, push = true, pad = 1.06, safe = false) {
   keepPoint(bCx, bCy, scx, scy);
   requestRender();
 }
-export function zoomExtents(push = true) { if (!S.D) return; if (S.layout != null) { const L = S.D.layoutSets[S.layout]; zoomTo(L.paper || L.ext || [0, 0, 420, 297], push, 1.08, true); return; } zoomTo(S.D.ext, push, 1.06, true); }
+export function zoomExtents(push = true) { if (!S.D) return; if (S.layout != null) { const L = S.D.layoutSets[S.layout]; zoomTo(L.paper || L.ext || [0, 0, 420, 297], push, 1.08, true); return; } let b = S.D.ext; for (const x of S.xrefs) if (!x.hidden) { const e = x.D.ext; b = [Math.min(b[0], e[0]), Math.min(b[1], e[1]), Math.max(b[2], e[2]), Math.max(b[3], e[3])]; } zoomTo(b, push, 1.06, true); }
 export function pushView() { S.viewStack.push({ ...S.view }); if (S.viewStack.length > 50) S.viewStack.shift(); }
 export function zoomPrev() { const v = S.viewStack.pop(); if (v) { Object.assign(S.view, v); requestRender(); return true; } return false; }
 
@@ -617,7 +625,8 @@ function adjustContrast(c, isLight) {
   }
   return '#' + ((r << 16) | (g << 8) | b).toString(16).padStart(6, '0');
 }
-export function cssColor(c, T) {
+export function cssColor(c, T) { return T.map ? T.map(baseColor(c, T.src), c) : baseColor(c, T); }
+function baseColor(c, T) {
   if (T.mono) return c === -1 ? T.bg : T.mono;
   if (c === -7) return T.fg;
   if (c === -1) return T.bg;
@@ -768,8 +777,9 @@ function renderSet(c, v, W, H, dpr, opt, D) {
   const vb = viewBox(v, W, H);
   const vx0 = vb[0], vx1 = vb[2], vy0 = vb[1], vy1 = vb[3];
   const hid = opt.hidden;
-  const layerHidden = (li) => { const L = S.D.layers[li]; return !L || L.off || L.frozen || (hid && hid.has(li)); };
+  const layerHidden = (li) => { const L = (D.layers || S.D.layers)[li]; return !L || L.off || L.frozen || (hid && hid.has(li)); };
   if (opt.grid) drawGrid(c, v, W, H, dpr, T);
+  if (D === S.D) for (const x of S.xrefs) if (!x.hidden) renderSet(c, v, W, H, dpr, { ...opt, theme: x.theme(T), noBg: true, sel: false, grid: false, survey: false, hidden: null }, x.D);
   const vis = D.tiles.filter(t => t.bb[2] >= vx0 && t.bb[0] <= vx1 && t.bb[3] >= vy0 && t.bb[1] <= vy1);
   const setT = (t) => c.setTransform(...worldXform(v, W, H, dpr, t.ox, t.oy));
   c.lineJoin = 'round'; c.lineCap = 'butt';
@@ -1491,8 +1501,8 @@ export function curWorld() {
   if (S.snap) return [S.snap.x, S.snap.y];
   return toWorld(S.mouse.sx, S.mouse.sy);
 }
-function tilesNear(x, y, tol) {
-  return S.D.tiles.filter(t => x >= t.bb[0] - tol && x <= t.bb[2] + tol && y >= t.bb[1] - tol && y <= t.bb[3] + tol);
+function tilesNear(x, y, tol, D = S.D) {
+  return D.tiles.filter(t => x >= t.bb[0] - tol && x <= t.bb[2] + tol && y >= t.bb[1] - tol && y <= t.bb[3] + tol);
 }
 function segDist(px, py, ax, ay, bx, by) {
   const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
@@ -1607,8 +1617,7 @@ function entCrossesRect(e, x0, y0, x1, y1) {
 }
 
 export function findSnap(sx, sy) {
-  const D = S.D;
-  if (!D || !settings.osnap || S.layout != null) return null;
+  if (!S.D || !settings.osnap || S.layout != null) return null;
   const ap = S.touch ? 22 : 10;
   const [x, y] = toWorld(sx, sy);
   const tol = ap / S.view.s;
@@ -1619,8 +1628,10 @@ export function findSnap(sx, sy) {
     if (d <= tol && d + bias * tol < bd) { bd = d + bias * tol; best = { t, x: px, y: py }; }
   };
   const segs = [];
-  const P = D.pts;
-  for (const tile of tilesNear(x, y, tol)) {
+  const sets = S.snapSets || [S.D, ...S.xrefs.filter(q => !q.hidden).map(q => q.D)];
+  for (const [qi, D] of sets.entries()) { // 主圖與底圖都能鎖點
+  const P = D.pts, layerHidden = (li) => { const L = D.layers[li]; return !L || L.off || L.frozen; };
+  for (const tile of tilesNear(x, y, tol, D)) {
     for (const i of tile.prims) {
       const b = 4 * i;
       if (x < D.pb[b] - tol || x > D.pb[b + 2] + tol || y < D.pb[b + 1] - tol || y > D.pb[b + 3] + tol) continue;
@@ -1643,11 +1654,11 @@ export function findSnap(sx, sy) {
         }
       }
       if (k === 2) {
-        for (let j = 0; j + 1 < n; j += 2) { const a = 2 * (s + j); collectSeg(segs, P[a], P[a + 1], P[a + 2], P[a + 3], x, y, tol, i); }
+        for (let j = 0; j + 1 < n; j += 2) { const a = 2 * (s + j); collectSeg(segs, P[a], P[a + 1], P[a + 2], P[a + 3], x, y, tol, i + qi * 1e9); }
         continue;
       }
-      for (let j = 1; j < n; j++) { const a = 2 * (s + j - 1); collectSeg(segs, P[a], P[a + 1], P[a + 2], P[a + 3], x, y, tol, i); }
-      if ((f & 1) && n > 2) { const a = 2 * (s + n - 1), b2 = 2 * s; collectSeg(segs, P[a], P[a + 1], P[b2], P[b2 + 1], x, y, tol, i); }
+      for (let j = 1; j < n; j++) { const a = 2 * (s + j - 1); collectSeg(segs, P[a], P[a + 1], P[a + 2], P[a + 3], x, y, tol, i + qi * 1e9); }
+      if ((f & 1) && n > 2) { const a = 2 * (s + n - 1), b2 = 2 * s; collectSeg(segs, P[a], P[a + 1], P[b2], P[b2 + 1], x, y, tol, i + qi * 1e9); }
       if (M.end) {
         if (real) for (let j = 0; j < n; j++) consider('end', P[2 * (s + j)], P[2 * (s + j) + 1]);
         else if (!(f & 1)) { consider('end', P[2 * s], P[2 * s + 1]); consider('end', P[2 * (s + n - 1)], P[2 * (s + n - 1) + 1]); }
@@ -1673,6 +1684,7 @@ export function findSnap(sx, sy) {
   }
   if (M.ins && D.ins) for (let i = 0; i < D.ins.length; i += 4) {
     if (Math.abs(D.ins[i] - x) <= tol && Math.abs(D.ins[i + 1] - y) <= tol && !layerHidden(D.ins[i + 2])) consider('ins', D.ins[i], D.ins[i + 1], 0.02);
+  }
   }
   if (M.nod && S.survey) for (const p of S.survey.pts) {
     if (Math.abs(p.x - x) > tol || Math.abs(p.y - y) > tol || !svVisible(p)) continue;

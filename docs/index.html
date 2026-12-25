@@ -117,6 +117,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
   <a href="#font">字型檢查（避免變亂碼）</a>
   <a href="#pipe">道路管線工具</a>
   <a href="#draft">標註與出圖</a>
+  <a href="#xref">底圖套疊</a>
   <a href="#draw">標註層繪圖</a>
   <a href="#calib">比例校正</a>
   <a href="#layers">圖層與特性</a>
@@ -445,6 +446,26 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <p>自動找出模型空間裡的圖框，每個圖框一張，比例由圖框大小決定，可以存成一份多頁 PDF 或 PNG。圖框要是一個圖塊或封閉的長方形。圖框放在配置裡的圖，請用批次出圖的「所有配置」。</p>
 </section>
 
+<section id="xref">
+<h2>底圖套疊（外部參考）</h2>
+<p>把另一張 DWG / DXF 疊在目前圖面下方，例如地形圖、都市計畫圖、其他單位的管線圖。按「底圖套疊」或輸入 <code>XREF</code>。底圖可以鎖點、量距離、量點位，也會一起出圖；不會改到原本的檔案。</p>
+<figure><img src="img/xref.jpg" alt="管線圖下面疊了淡化的地形圖" loading="lazy"><figcaption>管線圖下面疊一張淡化的地形圖（示範資料）</figcaption></figure>
+<h3>放到正確位置</h3>
+<ul>
+<li><b>座標相同</b>：加入後就在正確位置。兩張圖單位不同（例如 mm 和 m）會自動換算。</li>
+<li><b>座標不同</b>：按「對齊」，先點底圖上的點，再點主圖上對應的點（也可以輸入座標），共兩組。會顯示兩點距離差多少，讓你決定要不要縮放。只點一組再按 Enter，就只移動不旋轉。</li>
+<li><b>TWD67 和 TWD97</b>：按「位置」選座標換算。這是全台通用參數，誤差約 2 m 以內，要精確請用「對齊」。</li>
+<li>放錯了，按「位置」→「依原座標放回」。</li>
+</ul>
+<h3>顯示</h3>
+<p>每張底圖可以各自改顏色、淡化程度、關掉不要的圖層。印出來和畫面上一樣淡。重新開啟同一張主圖，底圖會自動放回來，檔案只存在這台裝置。iPhone / iPad 上超過 10 MB 的底圖不會自動載入，要在視窗裡按「載入」。</p>
+<h3>圖檔裡本來就有外部參考</h3>
+<p>開檔時會列出引用了哪些檔案。按「加入底圖」一次選好這些檔案，檔名相同就會自動放到原本的位置；存成 DXF 或 DWG 都可以。</p>
+<h3>寫進圖檔 <code>XWRITE</code></h3>
+<p>在「標註出圖」頁籤按「寫入底圖」，再用 Ctrl+S 另存 DXF。把底圖 DWG 和這個 DXF 放在同一個資料夾，AutoCAD 開啟時就會當成外部參考一起顯示。只有 DWG 底圖可以寫入，因為 AutoCAD 的外部參考不接受 DXF。移動過底圖之後，要再按一次才會更新位置。</p>
+<p class="small">底圖只能看和量，不能選取或修改裡面的物件，「物件長度」這類要選物件的指令也不適用；需要時請直接開啟那張圖。底圖裡再引用的其他檔案不會顯示。</p>
+</section>
+
 <section id="draw">
 <h2>標註層繪圖</h2>
 <p class="small">以下是<b>沒有</b>開編輯模式時的用法。</p>
@@ -588,6 +609,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <tr><td><code>PLOT</code> / <code>PNGOUT</code> / <code>DXFOUT</code> / <code>MKDXF</code></td><td>列印 / 匯出圖片 / 轉存 DXF / 標註 DXF</td><td></td></tr>
 <tr><td><code>STAMARK</code> / <code>PROFILE</code> / <code>PNODE</code> / <code>PIPETABLE</code> / <code>RTKLINE</code> / <code>PRESULT</code></td><td>標樁號 / 縱斷面圖 / 節點編號 / 管線匯整表 / 測點連線 / 測量成果表</td><td>詳見「道路管線工具」</td></tr>
 <tr><td><code>DLI</code> / <code>DAL</code> / <code>QDIM</code> / <code>DRA</code> / <code>DDI</code> / <code>DAN</code> / <code>LE</code></td><td>線性 / 對齊 / 整條 / 半徑 / 直徑 / 角度標註 / 引線</td><td>編輯模式下是真正的標註</td></tr>
+<tr><td><code>XREF</code> / <code>XWRITE</code></td><td>底圖套疊 / 寫入底圖</td><td>詳見「底圖套疊」</td></tr>
 <tr><td><code>DIMSET</code> / <code>LAYEDIT</code> / <code>LEGEND</code> / <code>TITLEBLOCK</code> / <code>PUBFRAME</code></td><td>標註設定 / 圖層管理 / 圖例表 / 加入圖框 / 依圖框出圖</td><td>詳見「標註與出圖」</td></tr>
 <tr><td><code>EDIT</code> / <code>NEW</code> / <code>SAVE</code></td><td>編輯模式 / 新圖 / 另存 DXF</td><td>詳見「編輯圖面」</td></tr>
 <tr><td><code>UN</code> / <code>OP</code> / <code>RE</code></td><td>圖面單位 / 選項 / 重生</td><td></td></tr>
@@ -611,7 +633,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <li><b>隱私</b>：圖檔只在你的瀏覽器裡解析，不會上傳到任何伺服器。GPS 位置也只在裝置上使用。</li>
 <li><b>檔案大小</b>：解析時大約需要檔案大小 30 倍的記憶體（DWG 是壓縮格式，倍數更高）。實測電腦（Chrome）可以開 200 MB 的 DXF（120 萬個物件，約 80 秒）。iPhone / iPad 記憶體有限，建議 DXF 30 MB、DWG 6 MB 以內；超過會先提醒，萬一網頁因記憶體不足重新載入，下次開啟也會說明原因。太大的圖建議在 AutoCAD 先 PURGE、刪除不需要的圖層或外部參考再另存。</li>
 <li><b>支援版本</b>：DWG R14～2018 格式（AutoCAD 2018～2026 存的檔仍是 2018 格式，可以開）；DXF 文字檔與二進位檔都可以。</li>
-<li><b>不顯示的物件</b>：3D 實體／面域、外部參考（XREF，另一個檔案的內容）、影像與 OLE 物件、遮蔽（Wipeout）、幾何公差、Civil 3D／Map 專用物件（線形、曲面等）。開檔時會列出這張圖有哪些物件沒顯示，「圖檔資訊」也看得到。Civil 3D 的圖請先在 Civil 3D 用「匯出至 AutoCAD」再開。</li>
+<li><b>不顯示的物件</b>：3D 實體／面域、影像與 OLE 物件、遮蔽（Wipeout）、幾何公差、Civil 3D／Map 專用物件（線形、曲面等）。開檔時會列出這張圖有哪些物件沒顯示，「圖檔資訊」也看得到。Civil 3D 的圖請先在 Civil 3D 用「匯出至 AutoCAD」再開。</li>
 <li>配置（圖紙空間）可以檢視與列印，量測請切回模型。</li>
 <li>字型以系統字型代替 AutoCAD 的 SHX 字型，字寬可能略有差異。</li>
 <li>經緯度與 GPS 只支援 TWD97 TM2（中央經線 121°）。</li>
@@ -622,7 +644,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <p>原始碼：<a href="https://github.com/bowenlolz/cad-viewer">github.com/bowenlolz/cad-viewer</a>（GPL-3.0）。DWG 解析使用 libredwg-web。</p>
 </section>
 
-<footer>CAD 看圖 1.12.1 使用說明　·　<a href="../">開啟 CAD 看圖</a>　·　<a href="https://github.com/bowenlolz/cad-viewer">GitHub</a></footer>
+<footer>CAD 看圖 1.13.0 使用說明　·　<a href="../">開啟 CAD 看圖</a>　·　<a href="https://github.com/bowenlolz/cad-viewer">GitHub</a></footer>
 </main>
 </div>
 

@@ -426,6 +426,12 @@
     <symbol id="i-layedit" viewBox="0 0 16 16">
       <path d="M7.6 2 13.4 4.8 7.6 7.6 1.8 4.8z" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.25" stroke-linejoin="round"/><path d="M1.8 8l4.6 2.2" fill="none" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 13.8l.5-2.2 4-4 1.7 1.7-4 4z" fill="var(--ic-acc-bg)" stroke="var(--ic-acc)" stroke-width="1.2" stroke-linejoin="round"/>
     </symbol>
+    <symbol id="i-xref" viewBox="0 0 16 16">
+      <path d="M8.6 6.4h5.8v7.2H5.6v-2.4" fill="none" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 1.7"/><rect x="1.6" y="2.4" width="8.8" height="7.2" rx=".6" fill="var(--ic-soft)" stroke="var(--ic-acc)" stroke-width="1.5" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-xwrite" viewBox="0 0 16 16">
+      <rect x="1.6" y="2.4" width="8.8" height="7.2" rx=".6" fill="none" stroke="var(--ic-base)" stroke-width="1.35" stroke-linejoin="round"/><path d="M12.4 6.6v6.4M9.8 10.6l2.6 2.6 2.6-2.6" fill="none" stroke="var(--ic-acc)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
     <symbol id="i-frame" viewBox="0 0 16 16">
       <rect x="1.6" y="2.6" width="12.8" height="10.8" fill="none" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.4 9.2h6v4.2h-6zM8.4 11.2h6" fill="none" stroke="var(--ic-acc)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
@@ -582,6 +588,7 @@
         </div></div><div class="rtitle">查詢</div></section>
       <section class="rpanel"><div class="rbody">
         <button class="rb lg" data-cmd="LAYER"><svg><use href="#i-layers"/></svg><span>圖層性質</span></button>
+        <button class="rb lg" data-cmd="XREF" title="把另一張 DWG / DXF 疊在下面 (XREF)"><svg><use href="#i-xref"/></svg><span>底圖套疊</span></button>
         <div class="rcol wide">
           <div class="combo" id="layerCombo" tabindex="0">
             <span class="cval" id="layerComboVal"><span class="muted">（尚未開啟圖檔）</span></span><span class="carrow">▾</span>
@@ -755,6 +762,7 @@
       </div><div class="rtitle">尺寸標註</div></section>
       <section class="rpanel"><div class="rbody">
         <button class="rb lg" data-cmd="LAYEDIT" title="改名、顏色、線型、合併、刪除"><svg><use href="#i-layedit"/></svg><span>圖層管理</span></button>
+        <button class="rb lg" data-cmd="XWRITE" title="把底圖寫成外部參考，AutoCAD 開啟時一起顯示"><svg><use href="#i-xwrite"/></svg><span>寫入底圖</span></button>
         <button class="rb lg" data-cmd="LEGEND" title="依圖層產生圖例表"><svg><use href="#i-legend"/></svg><span>圖例表</span></button>
       </div><div class="rtitle">圖層與圖例</div></section>
       <section class="rpanel"><div class="rbody">
@@ -837,6 +845,7 @@
       <section class="rpanel rpanel-props"><div class="rbody">
         <button class="rb lg" data-cmd="PROPERTIES"><svg><use href="#i-props"/></svg><span>特性</span></button>
         <button class="rb lg" data-cmd="LAYER"><svg><use href="#i-layers"/></svg><span>圖層性質</span></button>
+        <button class="rb lg" data-cmd="XREF" title="把另一張 DWG / DXF 疊在下面 (XREF)"><svg><use href="#i-xref"/></svg><span>底圖套疊</span></button>
         <button class="rb lg" data-cmd="OPTIONS"><svg><use href="#i-opts"/></svg><span>選項</span></button>
       </div><div class="rtitle">選項板</div></section>
     </div>

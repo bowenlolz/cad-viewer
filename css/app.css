@@ -535,6 +535,13 @@ body:not(.editing) .rb.ed { opacity: .38; }
 .pform .pc { display: inline-flex; align-items: center; gap: 5px; margin: 5px 14px 5px 0; }
 .pform .pgrid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 22px; }
 .pform textarea { width: 100%; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+.xr-i { border: 1px solid var(--line, rgba(128,140,155,.35)); border-radius: 7px; padding: 8px 10px; margin: 0 0 8px; }
+.xr-h, .xr-b { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; }
+.xr-h label { display: flex; align-items: center; gap: 7px; min-width: 0; } .xr-h b { overflow-wrap: anywhere; } .xr-b { margin-top: 7px; justify-content: flex-start; }
+.xr-a { display: flex; gap: 5px; flex-wrap: wrap; margin-left: auto; } .xr-a button { padding: 4px 9px; border: 1px solid rgba(128,140,155,.45); border-radius: 5px; background: transparent; color: inherit; font: inherit; cursor: pointer; } .xr-a button:hover { border-color: var(--acc); }
+.xr .warn { color: #f59f00; } .xr-p { overflow-wrap: anywhere; margin-top: 4px; }
+.xr-l { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 14px; } .xr-l label { overflow-wrap: anywhere; }
+@media (max-width: 700px) { .xr-b select { font-size: 16px; } .xr-a { margin-left: 0; } .xr-a button { padding: 8px 11px; } .xr-l { grid-template-columns: 1fr; } }
 .pform .pinfo { min-height: 18px; color: #38bdf8; }
 .pform .perr { color: #f87171; margin: 6px 0 0; min-height: 18px; }
 @media (max-width: 700px) { .pform .pgrid { grid-template-columns: 1fr; } .pform input, .pform select, .pform textarea { font-size: 16px; } }

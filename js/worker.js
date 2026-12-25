@@ -345,6 +345,27 @@ function addDxfExtras(buf, db) {
   if (byH.size) { const fix = (l) => { for (const e of l || []) if (e.type === 'MULTILEADER') { const s = byH.get(String(e.handle).toUpperCase()); if (s !== undefined) e.textContent = s; } }; fix(db.entities); for (const b of db.tables.BLOCK_RECORD?.entries || []) if (b.entities !== db.entities) fix(b.entities); }
 }
 
+// 圖檔裡登記的外部參考（XREF）：圖塊名稱與檔案路徑
+function xrefBlocks(lib, ptr, dxf) {
+  const out = [];
+  try {
+    if (dxf) {
+      const u8 = new Uint8Array(dxf); let hit = false; // 沒有任何 .dwg / .dxf 路徑就不必細看
+      for (let i = u8.indexOf(46); i >= 0 && !hit; i = u8.indexOf(46, i + 1)) { const a = u8[i + 1] | 32, b = u8[i + 2] | 32, c = u8[i + 3] | 32; if (a === 100 && ((b === 119 && c === 103) || (b === 120 && c === 102))) hit = true; }
+      if (!hit) return out;
+      const str = (s) => { const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return rawDecoder.decode(b); };
+      for (const b of new DxfDoc(dxf).blocks.values()) { const t = b.tags || readTags(u8, b.s, b.headEnd); if (parseInt(get(t, 70) || '0') & 4) out.push({ name: str(get(t, 2) || '').trim(), path: str(get(t, 1) || '').trim() }); }
+    } else {
+      const n = lib.dwg_get_num_objects(ptr);
+      for (let i = 0; i < n; i++) {
+        const o = lib.dwg_get_object(ptr, i); if (!o || lib.dwg_object_get_fixedtype(o) !== 49) continue;
+        const t = lib.dwg_object_to_object_tio(o); if (!t) continue;
+        if (lib.dwg_dynapi_entity_data(t, 'blkisxref') || lib.dwg_dynapi_entity_data(t, 'xrefoverlaid')) out.push({ name: lib.dwg_dynapi_entity_data(t, 'name') || '', path: lib.dwg_dynapi_entity_data(t, 'xref_pname') || '' });
+      }
+    }
+  } catch { }
+  return out;
+}
 async function openFile(buf, name, encoding) {
   progress('載入解析元件…');
   const lib = await getLib();
@@ -370,6 +391,7 @@ async function openFile(buf, name, encoding) {
   let codepage = 0;
   try { codepage = { 23: 950, 41: 950, 31: 936, 39: 936, 22: 932, 38: 932, 24: 949, 40: 949 }[lib.dwg_get_codepage(ptr)] || 0; } catch { }
   const db = lib.convert(ptr);
+  db.xrefs = xrefBlocks(lib, ptr, isDwg ? null : buf);
   try { lib.dwg_free(ptr); } catch { }
   if (!isDwg) { try { addDxfExtras(buf, db); } catch { } }
   const tParse = performance.now() - t0;
@@ -380,7 +402,7 @@ async function openFile(buf, name, encoding) {
   const built = build(db);
   built.data.info = {
     name, isDwg, version, encoding: encInfo.used, tParse: Math.round(tParse),
-    insunits: db.header.INSUNITS ?? 0, codepage: db.header.DWGCODEPAGE || (codepage ? 'ANSI_' + codepage : ''), ucs: ucsOf(db.header),
+    insunits: db.header.INSUNITS ?? 0, insbase: db.header.INSBASE ? [db.header.INSBASE.x || 0, db.header.INSBASE.y || 0] : [0, 0], codepage: db.header.DWGCODEPAGE || (codepage ? 'ANSI_' + codepage : ''), ucs: ucsOf(db.header),
   };
   return built;
 }
@@ -467,6 +489,7 @@ function build(db) {
     pcx = []; pcy = []; prs = []; prn = []; rings = []; texts = []; ents = []; pvs = []; pvi = []; ins = [];
   };
   const blockCount = new Map();
+  const xrefs = new Map((db.xrefs || []).filter(x => x.name).map(x => [x.name.toUpperCase(), { name: x.name, path: x.path, at: [] }]));
   let countBlocks = true;
 
   let cur = null; // 目前頂層物件的繪製資訊
@@ -1053,9 +1076,9 @@ function catmull(fp, closed) {
         if (depth > 20) break;
         const name = e.name || '';
         if (depth === 0 && countBlocks && name && name[0] !== '*') blockCount.set(name, (blockCount.get(name) || 0) + 1);
-        const blk = blocks.get(name.toUpperCase());
+        const blk = blocks.get(name.toUpperCase()), xr = xrefs.get(name.toUpperCase());
         const sub = { inBlock: true, layer: st.li, color: st.color, lt: st.lt, lw: st.lw, lts: st.lts };
-        if (blk && blk.entities) {
+        if (blk && (blk.entities || xr)) {
           const bp = blk.basePoint || { x: 0, y: 0 };
           const sx = e.xScale ?? 1, sy = e.yScale ?? 1, rot = e.rotation || 0;
           const cc = Math.cos(rot), ss = Math.sin(rot);
@@ -1066,7 +1089,8 @@ function catmull(fp, closed) {
             const iy = e.insertionPoint.y + ss * (ci * (e.columnSpacing || 0)) + cc * (ri * (e.rowSpacing || 0));
             const L = [cc * sx, ss * sx, -ss * sy, cc * sy, ix - (cc * sx * bp.x - ss * sy * bp.y), iy - (ss * sx * bp.x + cc * sy * bp.y)];
             const Mi = mul(Mo, L);
-            for (const be of blk.entities) emit(be, Mi, sub, depth + 1);
+            if (xr && countBlocks) xr.at.push({ m: Mi, l: st.li });
+            for (const be of blk.entities || []) emit(be, Mi, sub, depth + 1);
           }
         }
         for (const a of e.attribs || []) emit(a, M, { ...ctx, inBlock: ctx.inBlock }, depth + 1);
@@ -1260,6 +1284,7 @@ function catmull(fp, closed) {
         continue;
       }
       try { emit(e, ID, top, 0); } catch (err) { /* 單一物件失敗不影響整張圖 */ }
+      if (pk.length === before && texts.length === beforeT && e.type === 'INSERT' && xrefs.has((e.name || '').toUpperCase())) continue; // 外部參考另外列出
       if (pk.length === before && texts.length === beforeT) { skipped.set(e.type || '?', (skipped.get(e.type || '?') || 0) + 1); continue; }
       if (e.type === 'INSERT' && e.insertionPoint) { const q = apply(ocs(e, ID), e.insertionPoint.x, e.insertionPoint.y); ins.push(q[0], q[1], st.li, entIdx); }
       const info = entInfo(e, st);
@@ -1361,7 +1386,7 @@ function catmull(fp, closed) {
     } catch (err) { layoutSets.push({ name: L.layoutName, empty: true, error: String(err.message || err) }); }
   }
   const data = Object.assign(model.set, {
-    layers, ltypes, blockCount: [...blockCount.entries()].sort((a, b) => b[1] - a[1]),
+    layers, ltypes, xrefs: [...xrefs.values()], blockCount: [...blockCount.entries()].sort((a, b) => b[1] - a[1]),
     layouts: layoutSets.map(l => l.name), layoutSets, entTotal: model.total,
   });
   return { data, transfer };

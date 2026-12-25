@@ -20,6 +20,7 @@ let histPos = -1;
 
 export function initCommands(app) {
   S.onPack = importPack;
+  S.onDoc = async () => { if (S.D && (S.D.xrefs?.some(x => x.at.length) || (S.file && A.store.get('xr:' + S.file.name + ':' + S.file.size, null)))) (await import('./xref.js')).restore(editKit()); };
   S.beforeDocChange = async () => { if (editMod) await editMod.flush(); };
   S.onDraft = async (d) => { const m = await loadEdit(); await m.offerDraft(editKit(), d); };
   A = app;
@@ -463,6 +464,10 @@ def('PNODE', ['節點', '節點編號', 'NODE'], pipeCmd('pnode'));
 def('PIPETABLE', ['管線匯整', '管線匯整表', '數量表', 'QTY'], pipeCmd('pipetable'));
 def('RTKLINE', ['測量點連線', '竣工連線', 'ASBUILT'], pipeCmd('rtkline'));
 def('PRESULT', ['測量成果表', '成果表'], pipeCmd('presult'));
+// 套疊底圖（外部參考）
+const xrefCmd = (fn) => async () => { if (!S.D) return; await (await import('./xref.js'))[fn](editKit()); };
+def('XREF', ['XR', 'XATTACH', 'XA', '外部參考', '底圖', '套疊'], xrefCmd('manage'));
+def('XWRITE', ['寫入外部參考'], async () => { if (!S.xrefs.length) { msg('還沒有套疊底圖。請先輸入 XREF 加入。', 'err'); return; } const m = await loadEdit(); await m.withEdit(editKit(), async (core) => (await import('./xref.js')).write(core)); });
 // 標註與出圖（真正的圖面物件；會自動進入編輯模式）
 const annotCmd = (fn) => async () => { const m = await loadEdit(); await m.withEdit(editKit(), async (core) => (await import('./annot.js'))[fn](core)); };
 def('RDLI', ['尺寸標註'], annotCmd('dli')); def('RDAL', [], annotCmd('dal')); def('RDRA', [], annotCmd('dra')); def('RDDI', [], annotCmd('ddi')); def('RDAN', [], annotCmd('dan'));
@@ -533,7 +538,7 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   if (!w) location.href = url;
 }, false);
 def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '1.12.1'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.13.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -2566,6 +2571,7 @@ async function closeDoc() {
 
 // ---- 指令自動完成
 const CMD_DESC = {
+  XREF: '套疊底圖（外部參考）：加入、對齊、顏色、淡化、圖層', XWRITE: '把底圖寫進圖檔，AutoCAD 開啟時一起顯示',
   RDLI: '線性標註（真正的尺寸標註，可連續）', RDAL: '對齊標註', RDRA: '半徑標註', RDDI: '直徑標註', RDAN: '角度標註', RQDIM: '整條聚合線逐段標註', RLE: '引線文字', DIMSET: '標註設定（出圖比例、字高、單位）', LAYEDIT: '圖層管理（改名、顏色、合併、刪除）', LEGEND: '圖例表', TITLEBLOCK: '加入圖框（施工圖、竣工圖、測量圖）', PUBFRAME: '依圖框出圖（每個圖框一張）', FONTCHK: '字型檢查與替換（避免別台電腦變亂碼）', STAMARK: '自動標樁號（沿中心線）', PROFILE: '縱斷面圖（貼上 Excel 或用測量點產生）', PNODE: '節點編號 ①②③（竣工圖）', PIPETABLE: '管線匯整表、數量統計（匯出 Excel）', RTKLINE: '測量點連線成竣工圖', PRESULT: '管線／孔蓋測量成果表（CSV、Excel）',
   EDIT: '編輯模式（移動、複製、旋轉、縮放、鏡射、刪除、改圖層／文字、畫線）', NEW: '新增空白圖', SAVE: '另存 DXF（含編輯內容）', OPEN: '開啟圖檔', SAMPLE: '載入範例圖檔（道路管線 TWD97）', ZOOM: '縮放（E 實際範圍 / W 視窗 / P 前一個）', PAN: '即時平移', REGEN: '重生', THEME: '背景顏色',
   MEA: '量長度（連續點選，顯示各段與合計）', OLEN: '物件長度（點選線、聚合線、弧，可累加）', PLEN: '沿線長度（沿著管線量兩點間長度）', PT: '點位（標示 P1、P2… 座標）', PTLIST: '點位表（複製到 Excel、CSV、定位）', GOTO: '輸入座標定位',
@@ -2902,7 +2908,7 @@ function optionsDialog() {
 // ---- 說明
 function helpDialog() {
   const rows = [
-    ['EDIT', '', '編輯模式開 / 關（開啟後 M 移動、CO 複製、RO 旋轉、SC 縮放、MI 鏡射、E 刪除、L 線、PL 聚合線、T 文字、ED 改文字）'], ['O / TR / EX', '', '偏移 / 修剪 / 延伸（編輯模式）'], ['F / CHA / AR', '', '圓角 / 倒角 / 陣列'], ['S / BR / J / X', '', '拉伸 / 打斷 / 接合 / 分解'], ['H / I / B', '', '填充 / 插入圖塊 / 建立圖塊'], ['FONTCHK', '', '字型檢查與替換'], ['NEW', '', '新增空白圖'], ['STAMARK / PROFILE', '', '標樁號 / 縱斷面圖'], ['PNODE / PIPETABLE', '', '節點編號 / 管線匯整表'], ['RTKLINE / PRESULT', '', '測點連線 / 測量成果表'], ['DLI / DAL / QDIM', '', '線性 / 對齊 / 整條標註（編輯模式）'], ['DRA / DDI / DAN / LE', '', '半徑 / 直徑 / 角度 / 引線（編輯模式）'], ['LAYEDIT / LEGEND', '', '圖層管理 / 圖例表'], ['TITLEBLOCK / PUBFRAME', '', '加入圖框 / 依圖框出圖'], ['SAVE', 'Ctrl+S', '另存 DXF'],
+    ['EDIT', '', '編輯模式開 / 關（開啟後 M 移動、CO 複製、RO 旋轉、SC 縮放、MI 鏡射、E 刪除、L 線、PL 聚合線、T 文字、ED 改文字）'], ['O / TR / EX', '', '偏移 / 修剪 / 延伸（編輯模式）'], ['F / CHA / AR', '', '圓角 / 倒角 / 陣列'], ['S / BR / J / X', '', '拉伸 / 打斷 / 接合 / 分解'], ['H / I / B', '', '填充 / 插入圖塊 / 建立圖塊'], ['FONTCHK', '', '字型檢查與替換'], ['NEW', '', '新增空白圖'], ['STAMARK / PROFILE', '', '標樁號 / 縱斷面圖'], ['PNODE / PIPETABLE', '', '節點編號 / 管線匯整表'], ['RTKLINE / PRESULT', '', '測點連線 / 測量成果表'], ['DLI / DAL / QDIM', '', '線性 / 對齊 / 整條標註（編輯模式）'], ['DRA / DDI / DAN / LE', '', '半徑 / 直徑 / 角度 / 引線（編輯模式）'], ['LAYEDIT / LEGEND', '', '圖層管理 / 圖例表'], ['XREF / XWRITE', '', '底圖套疊 / 寫入底圖'], ['TITLEBLOCK / PUBFRAME', '', '加入圖框 / 依圖框出圖'], ['SAVE', 'Ctrl+S', '另存 DXF'],
     ['OPEN', 'Ctrl+O', '開啟 DWG / DXF'], ['Z / ZOOM', 'Z E、Z W、Z P', '實際範圍 / 視窗 / 前一個'], ['P / PAN', '中鍵拖曳', '即時平移'],
     ['RTK', '', '匯入 RTK 測量點'], ['RTKLIST', '', '測量點表'],
     ['STA', '', '樁號查詢 / 跳樁號'], ['GPS', '', '我的位置'], ['MLOG', '', '量測紀錄表'],
@@ -2943,7 +2949,7 @@ function helpDialog() {
     <h3>指令一覽</h3>
     <table><tr><th>指令</th><th>快速鍵</th><th>說明</th></tr>${rows.map(r => `<tr><td><code>${r[0]}</code></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</table>
     <h3>限制</h3>
-    <p>只檢視模型空間；配置（圖紙空間）、3D 實體、OLE 物件、外部參考與影像內容不顯示。字型以系統字型代替 SHX，字寬可能略有差異。圖檔只在本機處理，不會上傳到任何伺服器。</p>
+    <p>只檢視模型空間；配置（圖紙空間）、3D 實體、OLE 物件與影像內容不顯示。字型以系統字型代替 SHX，字寬可能略有差異。圖檔只在本機處理，不會上傳到任何伺服器。</p>
     <h3>安裝成 App</h3>
     <p>iPhone / iPad：用 Safari 開啟，按「分享」→「加入主畫面」。Android / 電腦 Chrome、Edge：網址列的安裝圖示或選單「安裝應用程式」。安裝後沒有網路也能使用。</p>
   </div>`, `<span class="left"><button class="btn" data-docs>完整說明網頁（含圖解）</button></span><button class="btn" data-ok>關閉</button>`, { width: 700 });
