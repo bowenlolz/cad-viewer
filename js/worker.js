@@ -308,7 +308,9 @@ function fixEmbedded(u8, out = false) {
     let e = eol(i) + 1; const tags = [];
     while (e < n) { const l = eol(e), v = eol(l + 1), c = parseInt(str(e, l), 10); if (c === 0 || c >= 1000 || Number.isNaN(c)) break; tags.push([c, str(l + 1, v)]); e = v + 1; }
     (parts ||= []).push(u8.subarray(last, a)); last = e;
-    if (out && tags.some(t => t[0] === 71 && t[1] !== '0')) {
+    const c71 = tags.find(t => t[0] === 71), c72 = tags.find(t => t[0] === 72);
+    if (out && c71 && +c71[1] > 0 && +(c72?.[1] ?? 0) > 1) { // 只有一欄等於沒分欄，不寫；型式只有 0～2 有效
+      if (+c71[1] > 2) c71[1] = '2';
       const sw = { 10: 11, 20: 21, 30: 31, 11: 10, 21: 20, 31: 30 };
       const P = tags.filter(t => t[0] in sw).map(t => [sw[t[0]], t[1]]).sort((x, y) => x[0] % 10 - y[0] % 10 || 0);
       const by = (c) => P.find(t => t[0] === c);
