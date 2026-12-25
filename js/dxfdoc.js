@@ -34,7 +34,7 @@ export class DxfDoc {
     this.order = [];           // 模型／圖紙空間物件的繪製順序（含已刪除的）
     this.blocks = new Map();   // 大寫名稱 → {name, s, e, tags?, recs:[rec]}
     this.blockOrder = [];
-    this.tableAdds = { LAYER: [], BLOCK_RECORD: [], STYLE: [] }; // 新增的表格項目（tags）
+    this.tableAdds = { LAYER: [], BLOCK_RECORD: [], STYLE: [], DIMSTYLE: [] }; // 新增的表格項目（tags）
     this.tableEdits = new Map(); // 「表格|名稱（大寫）」→ 改過的 tags
     this.scan();
   }
@@ -79,7 +79,7 @@ export class DxfDoc {
         if (sec === 'TABLES') {
           if (t === 'TABLE') { tab = '?'; }
           else if (t === 'ENDTAB') { if (this.tables[tab]) this.tables[tab].end = l0; tab = ''; }
-          else if (tab === 'LAYER' || tab === 'BLOCK_RECORD' || tab === 'LTYPE' || tab === 'STYLE') { tabEntry = { s: l0, e: 0, name: '', h: '' }; (this.tables[tab].entries ||= []).push(tabEntry); }
+          else if (tab === 'LAYER' || tab === 'BLOCK_RECORD' || tab === 'LTYPE' || tab === 'STYLE' || tab === 'DIMSTYLE') { tabEntry = { s: l0, e: 0, name: '', h: '' }; (this.tables[tab].entries ||= []).push(tabEntry); }
           continue;
         }
         if (sec === 'BLOCKS' || sec === 'ENTITIES') {
@@ -98,6 +98,7 @@ export class DxfDoc {
       if (sec === 'HEADER') {
         if (c === 9) { header = trimmed(v0, v1); continue; }
         if (header === '$ACADVER' && c === 1) this.version = trimmed(v0, v1);
+        if (header === '$CLAYER' && c === 8) this.clayer = { s: v0, e: v1, v: latin(u8, v0, v1).trim() };
         if (header === '$HANDSEED' && c === 5) this.handseed = { s: v0, e: v1, v: parseInt(trimmed(v0, v1), 16) || 1 };
         continue;
       }
@@ -106,7 +107,7 @@ export class DxfDoc {
         if (tab === '?' && c === 2) { tab = trimmed(v0, v1); this.tables[tab] = { s: l0, end: 0, entries: [] }; continue; }
         if (tab && this.tables[tab] && !tabEntry && c === 5) this.tables[tab].h = trimmed(v0, v1);
         if (tab && this.tables[tab] && c === 70 && !tabEntry) { this.tables[tab].cnt = { s: v0, e: v1 }; }
-        if (tabEntry) { if (c === 2 && !tabEntry.name) tabEntry.name = trimmed(v0, v1); if (c === 5 && !tabEntry.h) tabEntry.h = trimmed(v0, v1); }
+        if (tabEntry) { if (c === 2 && !tabEntry.name) tabEntry.name = trimmed(v0, v1); if ((c === 5 && tab !== 'DIMSTYLE' || c === 105) && !tabEntry.h) tabEntry.h = trimmed(v0, v1); }
         continue;
       }
       if (cur) {
@@ -171,16 +172,18 @@ export class DxfDoc {
       else if (S.s > 0) txt('  0' + nl + 'SECTION' + nl);
       last = S.e;
       if (S.name === 'HEADER') {
-        if (this.handseed) { raw(S.s, this.handseed.s); txt(this.seed.toString(16).toUpperCase() + nl); raw(this.handseed.e + 1, S.e); }
+        const ops = []; if (this.handseed) ops.push([this.handseed.s, this.handseed.e, this.seed.toString(16).toUpperCase()]); if (this.clayer && this.newClayer) ops.push([this.clayer.s, this.clayer.e, this.newClayer]);
+        if (ops.length) { let at = S.s; ops.sort((a, b) => a[0] - b[0]); for (const [a, b, t] of ops) { raw(at, a); txt(t + nl); at = b + 1; } raw(at, S.e); }
         else if (this.addHandling) { raw(S.s, S.end); txt(`  9${nl}$HANDLING${nl} 70${nl}1${nl}  9${nl}$HANDSEED${nl}  5${nl}${this.seed.toString(16).toUpperCase()}${nl}`); raw(S.end, S.e); }
         else raw(S.s, S.e);
       } else if (S.name === 'TABLES') {
         let at = S.s;
         const ops = [];
-        for (const T of ['LAYER', 'BLOCK_RECORD', 'STYLE']) {
+        for (const T of ['LAYER', 'BLOCK_RECORD', 'STYLE', 'DIMSTYLE']) {
           const tb = this.tables[T]; if (!tb) continue;
           const add = this.tableAdds[T];
-          if (add.length && tb.cnt) { const v = parseInt(latin(u8, tb.cnt.s, tb.cnt.e), 10) || 0; ops.push([tb.cnt.s, tb.cnt.e, String(v + add.length)]); }
+          const gone = T === 'LAYER' ? tb.entries.filter(en => this.tableEdits.get('LAYER|' + en.name.toUpperCase())?.length === 0).length : 0;
+          if ((add.length || gone) && tb.cnt) { const v = parseInt(latin(u8, tb.cnt.s, tb.cnt.e), 10) || 0; ops.push([tb.cnt.s, tb.cnt.e, String(Math.max(0, v + add.length - gone))]); }
           if (T !== 'BLOCK_RECORD') for (const en of tb.entries) { const ed = this.tableEdits.get(T + '|' + en.name.toUpperCase()); if (ed) ops.push([en.s, en.e, tagsTxt(ed)]); }
           if (add.length) ops.push([tb.end, tb.end, add.map(tagsTxt).join('')]);
         }

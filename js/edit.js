@@ -103,7 +103,7 @@ function enc(s) {
 }
 function readLayers() { // 顯示名稱 → 檔案內原始名稱
   const m = E.lay = new Map();
-  for (const e of E.doc.tables.LAYER?.entries || []) m.set(dec(e.name).toUpperCase(), e.name);
+  for (const e of E.doc.tables.LAYER?.entries || []) { const x = E.doc.tableEdits.get('LAYER|' + e.name.toUpperCase()); if (x && !x.length) continue; const n = x ? get(x, 2) : e.name; m.set(dec(n).toUpperCase(), n); }
   for (const t of E.doc.tableAdds.LAYER) m.set(dec(get(t, 2)).toUpperCase(), get(t, 2));
   E.lts = (E.doc.tables.LTYPE?.entries || []).map(e => e.name).filter(n => !/^by(layer|block)$/i.test(n) && !/\|/.test(n));
   if (!m.has(E.cur.layer.toUpperCase())) E.cur.layer = '0';
@@ -137,7 +137,7 @@ class Tx {
   cur(k) { return this.recs.has(k) ? this.recs.get(k).b : E.doc.recs.get(k); }
   block(name, b) { const k = name.toUpperCase(); if (!this.blocks.has(k)) this.blocks.set(k, { a: E.doc.blocks.get(k) || null, b: null }); this.blocks.get(k).b = b; }
   getBlock(name) { const k = name.toUpperCase(); return this.blocks.has(k) ? this.blocks.get(k).b : E.doc.blocks.get(k); }
-  table(kind, tags) { const t = E.doc.tableAdds; this.tabs ||= { a: { ...t }, b: { LAYER: t.LAYER.slice(), BLOCK_RECORD: t.BLOCK_RECORD.slice(), STYLE: t.STYLE.slice() } }; this.tabs.b[kind].push(tags); }
+  table(kind, tags) { const t = E.doc.tableAdds; this.tabs ||= { a: { ...t }, b: { LAYER: t.LAYER.slice(), BLOCK_RECORD: t.BLOCK_RECORD.slice(), STYLE: t.STYLE.slice(), DIMSTYLE: t.DIMSTYLE.slice() } }; this.tabs.b[kind].push(tags); }
 }
 function applyTx(tx, side) {
   const d = E.doc;
@@ -145,12 +145,13 @@ function applyTx(tx, side) {
   for (const [k, v] of tx.blocks) { const b = v[side]; if (b) { d.blocks.set(k, b); if (!d.blockOrder.includes(k)) d.blockOrder.push(k); } else d.blocks.delete(k); }
   if (tx.tabs) d.tableAdds = tx.tabs[side];
   if (tx.edits) d.tableEdits = tx.edits[side];
+  if (tx.clayer) d.newClayer = tx.clayer[side];
 }
 function commit(tx) {
   const run = async () => {
     if (!tx.recs.size && !tx.tabs && !tx.edits) return [];
     applyTx(tx, 'b');
-    try { await refresh([...tx.recs.keys()], !!tx.tabs); }
+    try { await redraw(tx); }
     catch (err) { applyTx(tx, 'a'); await reload().catch(() => { }); readLayers(); throw new Error('修改沒有套用：' + (err.message || err)); }
     E.undo.push(tx); if (E.undo.length > 200) E.undo.shift(); E.redo = [];
     touched();
@@ -162,7 +163,7 @@ function step(from, to, side, word) { // 排隊執行：連按 Ctrl+Z 也不會�
   const st = E, run = async () => {
     const tx = st[from].pop(); if (!tx) { msg(`沒有可${word}的編輯。`); return; }
     applyTx(tx, side);
-    try { await refresh([...tx.recs.keys()], !!tx.tabs); } catch (err) { await reload(); }
+    try { await redraw(tx); } catch (err) { await reload(); }
     st[to].push(tx); touched(); msg(`${word}：${tx.label}`);
   };
   const p = st.q.then(run); st.q = p.catch(() => { }); return p;
@@ -173,6 +174,7 @@ function touched() {
   const st = E; clearTimeout(st.dt); st.dt = setTimeout(() => saveDraft(st), st.doc.u8.length > 2e7 ? 15000 : 2500);
 }
 
+const redraw = async (tx) => { if (tx.full) { loading(true, '更新圖面…'); try { await reload(); readLayers(); } finally { loading(false); } } else await refresh([...tx.recs.keys()], !!tx.tabs); };
 // ---- 只把動到的物件送去重算，再併回畫面資料
 async function refresh(keys, tabs) {
   const D = S.D, doc = E.doc;
@@ -301,8 +303,7 @@ function dimBlock(tx, tags, T, clone) {
     return { key: r.key, t: r.t, tags: t };
   });
   if (!clone) { tx.block(nm, { ...b, recs, dirty: true }); return tags; }
-  let n = E.dimNo || 0; if (!n) for (const k of E.doc.blockOrder) { const m = /^\*D(\d+)$/.exec(k); if (m) n = Math.max(n, +m[1]); }
-  E.dimNo = ++n; const name = '*D' + n, d = E.doc;
+  const name = nextDim(), d = E.doc;
   const src = d.tables.BLOCK_RECORD?.entries?.find(x => x.name.toUpperCase() === nm.toUpperCase());
   const srcT = src ? readTags(d.u8, src.s, src.e) : d.tableAdds.BLOCK_RECORD.find(t => (get(t, 2) || '').toUpperCase() === nm.toUpperCase());
   let owner = null;
@@ -314,6 +315,7 @@ function dimBlock(tx, tags, T, clone) {
   tx.block(name, { name, tags: head, tail, recs: nrecs });
   set(tags, 2, name); return tags;
 }
+function nextDim() { let n = E.dimNo || 0; if (!n) for (const k of E.doc.blockOrder) { const m = /^\*D(\d+)$/.exec(k); if (m) n = Math.max(n, +m[1]); } E.dimNo = ++n; return '*D' + n; }
 function rehandle(tags, owner) { // 複製：全部給新處理碼、去掉舊關聯
   let main = null; const out = [];
   for (const p0 of DxfDoc.split(tags)) {
@@ -386,6 +388,7 @@ const ALIASES = {
   A: 'EARC', ARC: 'EARC', T: 'ETEXT', DT: 'ETEXT', TEXT: 'ETEXT', DTEXT: 'ETEXT', MT: 'ETEXT', MTEXT: 'ETEXT', PO: 'EPOINT', POINT: 'EPOINT', ED: 'ETEXTEDIT', TEXTEDIT: 'ETEXTEDIT', DDEDIT: 'ETEXTEDIT',
   O: 'EOFFSET', OFFSET: 'EOFFSET', TR: 'ETRIM', TRIM: 'ETRIM', EX: 'EEXTEND', EXTEND: 'EEXTEND', F: 'EFILLET', FILLET: 'EFILLET', CHA: 'ECHAMFER', CHAMFER: 'ECHAMFER', AR: 'EARRAY', ARRAY: 'EARRAY',
   X: 'EEXPLODE', EXPLODE: 'EEXPLODE', J: 'EJOIN', JOIN: 'EJOIN', H: 'EHATCH', BH: 'EHATCH', HATCH: 'EHATCH', I: 'EINSERT', INSERT: 'EINSERT', B: 'EBLOCK', BLOCK: 'EBLOCK', S: 'ESTRETCH', STRETCH: 'ESTRETCH', BR: 'EBREAK', BREAK: 'EBREAK',
+  DLI: 'RDLI', DIMLINEAR: 'RDLI', DAL: 'RDAL', DIMALIGNED: 'RDAL', DRA: 'RDRA', DIMRADIUS: 'RDRA', DDI: 'RDDI', DIMDIAMETER: 'RDDI', DAN: 'RDAN', DIMANGULAR: 'RDAN', QDIM: 'RQDIM', LE: 'RLE', LEADER: 'RLE', QLEADER: 'RLE', MLEADER: 'RLE',
   MA: 'EMATCH', MATCHPROP: 'EMATCH', U: 'EUNDO', UNDO: 'EUNDO', REDO: 'EREDO', SAVE: 'ESAVE', QSAVE: 'ESAVE', SAVEAS: 'ESAVE', DXFOUT: 'ESAVE', SAVEDXF: 'ESAVE',
 };
 export function init(k) {
@@ -620,7 +623,7 @@ async function changeProp(recs, p, label) {
 }
 async function newLayer() {
   const v = await new Promise((res) => {
-    let ok = null; const d = K.dialog('新增圖層', `<label>名稱<br><input id="nlN" style="width:100%;font-size:16px;margin:4px 0 10px" maxlength="120"></label><label>顏色 <select id="nlC">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 30, 40, 140, 200].map(c => `<option value="${c}"${c === 7 ? ' selected' : ''}>${COLN[c]}</option>`).join('')}</select></label>　<label>線型 <select id="nlL">${E.lts.map(n => `<option${/^continuous$/i.test(n) ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`,
+    let ok = null; const d = K.dialog('新增圖層', `<label>名稱<br><input type="text" id="nlN" style="width:100%;font-size:16px;margin:4px 0 10px" maxlength="120"></label><label>顏色 <select id="nlC">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 30, 40, 140, 200].map(c => `<option value="${c}"${c === 7 ? ' selected' : ''}>${COLN[c]}</option>`).join('')}</select></label>　<label>線型 <select id="nlL">${E.lts.map(n => `<option${/^continuous$/i.test(n) ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`,
       '<button class="btn" data-ok>新增</button><button class="btn" data-no>取消</button>', { width: 380, onClose: () => res(ok) });
     const q = (s) => d.el.querySelector(s), go = () => { ok = { n: q('#nlN').value.trim(), c: q('#nlC').value, l: q('#nlL').value }; d.close(); };
     q('[data-ok]').onclick = go; q('[data-no]').onclick = d.close; q('#nlN').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } }); setTimeout(() => q('#nlN').focus(), 30);
@@ -639,8 +642,14 @@ function layerTags(name, color, lt) {
   return t;
 }
 // ---- 給其他模組（道路管線工具）畫圖用：座標都是圖面座標（相對 D.origin）
+async function start(k) { init(k); if (!editing()) { const t = document.querySelector('.rtab.on'); await toggle(k, true); if (t && !document.body.classList.contains('rib-min')) t.click(); } if (editing()) await E.q; return editing(); }
+export async function withEdit(k, fn) { if (await start(k)) { await fn(core); syncUI(); } }
+function onLayer(tx, name, color, fn) { // 在指定圖層畫（沒有就建立），不影響目前設定
+  if (!E.lay.has(name.toUpperCase()) && !tx.tabs?.b.LAYER.some(t => dec(get(t, 2)).toUpperCase() === name.toUpperCase())) tx.table('LAYER', layerTags(name, color, 'Continuous'));
+  const cur = E.cur; E.cur = { layer: name, color: 'bylayer', lt: 'ByLayer', lw: -1 }; try { return fn(); } finally { E.cur = cur; }
+}
 export async function painter(k, label) {
-  init(k); if (!editing()) { const t = document.querySelector('.rtab.on'); await toggle(k, true); if (t && !document.body.classList.contains('rib-min')) t.click(); } if (!editing()) return null;
+  if (!await start(k)) return null;
   await E.q; const tx = new Tx(label), made = new Set(), cur = E.cur;
   const on = (layer, color, fn) => {
     if (!E.lay.has(layer.toUpperCase()) && !made.has(layer)) { made.add(layer); tx.table('LAYER', layerTags(layer, color, 'Continuous')); }
@@ -675,7 +684,7 @@ async function editText(ei) {
   } else if (r.t === 'INSERT') parts.forEach(t => { if (t[1].trim() === 'ATTRIB') single(t, dec(get(t, 2) || '屬性')); });
   if (!f.length) { msg('這個物件沒有可修改的文字。', 'err'); return; }
   const ok = await new Promise((res) => {
-    let o = false; const d = K.dialog(r.t === 'INSERT' ? '修改圖塊屬性' : '修改文字', f.map((x, i) => `<label style="display:block;margin-bottom:8px">${esc(x.label)}<br>${x.multi ? `<textarea rows="5" data-i="${i}" style="width:100%;font-size:16px;margin-top:4px"></textarea>` : `<input data-i="${i}" style="width:100%;font-size:16px;margin-top:4px">`}</label>`).join(''), '<button class="btn" data-ok>確定</button><button class="btn" data-no>取消</button>', { width: 420, onClose: () => res(o) });
+    let o = false; const d = K.dialog(r.t === 'INSERT' ? '修改圖塊屬性' : '修改文字', f.map((x, i) => `<label style="display:block;margin-bottom:8px">${esc(x.label)}<br>${x.multi ? `<textarea rows="5" data-i="${i}" style="width:100%;font-size:16px;margin-top:4px"></textarea>` : `<input type="text" data-i="${i}" style="width:100%;font-size:16px;margin-top:4px">`}</label>`).join(''), '<button class="btn" data-ok>確定</button><button class="btn" data-no>取消</button>', { width: 420, onClose: () => res(o) });
     const els = [...d.el.querySelectorAll('[data-i]')]; els.forEach((x, i) => { x.value = f[i].value; });
     const go = () => { o = true; els.forEach((x, i) => { f[i].nv = x.value; }); d.close(); };
     d.el.querySelector('[data-ok]').onclick = go; d.el.querySelector('[data-no]').onclick = d.close;
@@ -847,5 +856,5 @@ export const _t = { get E() { return E; }, output: () => output() }; // 測試�
 
 // 給 modify.js 用的內部工具
 const core = {
-  get K() { return K; }, get E() { return E; }, Tx, commit, W, O, ent, poly, enc, dec, rawLayer, entEnd, transformSel, pickRecs, ghost, step, done, rehandle, hatchFree, arc3, angOf,
+  get K() { return K; }, get E() { return E; }, Tx, commit, W, O, ent, poly, enc, dec, rawLayer, entEnd, transformSel, pickRecs, ghost, step, done, rehandle, hatchFree, arc3, angOf, nextDim, onLayer, styles, textStyle, layerTags, mtx, propsOf, readLayers, syncUI,
 };

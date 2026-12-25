@@ -463,6 +463,29 @@ def('PNODE', ['節點', '節點編號', 'NODE'], pipeCmd('pnode'));
 def('PIPETABLE', ['管線匯整', '管線匯整表', '數量表', 'QTY'], pipeCmd('pipetable'));
 def('RTKLINE', ['測量點連線', '竣工連線', 'ASBUILT'], pipeCmd('rtkline'));
 def('PRESULT', ['測量成果表', '成果表'], pipeCmd('presult'));
+// 標註與出圖（真正的圖面物件；會自動進入編輯模式）
+const annotCmd = (fn) => async () => { const m = await loadEdit(); await m.withEdit(editKit(), async (core) => (await import('./annot.js'))[fn](core)); };
+def('RDLI', ['尺寸標註'], annotCmd('dli')); def('RDAL', [], annotCmd('dal')); def('RDRA', [], annotCmd('dra')); def('RDDI', [], annotCmd('ddi')); def('RDAN', [], annotCmd('dan'));
+def('RQDIM', ['整條標註'], annotCmd('qdim')); def('RLE', [], annotCmd('leader')); def('DIMSET', ['標註設定', 'DIMSTYLE', 'D'], annotCmd('dimset'));
+def('LAYEDIT', ['圖層管理', '改圖層'], annotCmd('layers')); def('LEGEND', ['圖例', '圖例表'], annotCmd('legend')); def('TITLEBLOCK', ['圖框', '圖籤', 'FRAME'], annotCmd('titleblock'));
+// 依圖框出圖：找出模型空間裡的圖框，每個一張
+function findFrames() {
+  const D = S.D, L = [], ok = (w, h) => Math.abs(Math.max(w, h) / Math.min(w, h) - Math.SQRT2) < 0.02, big = Math.max(D.ext[2] - D.ext[0], D.ext[3] - D.ext[1]);
+  const box = (b) => L.push({ cx: (b[0] + b[2]) / 2, cy: (b[1] + b[3]) / 2, w: b[2] - b[0], h: b[3] - b[1], r: 0, name: '' });
+  D.ents.forEach((e, i) => {
+    if (layerHidden(e.l) || D.entP0[i] < 0) return;
+    if (e.t === 'INSERT' && /^圖框_/.test(e.p?.name || '')) { // 自己的圖框：最先畫的兩條是外框的下邊、右邊
+      const P = D.pts, s1 = 2 * D.ps[D.entP0[i]], s2 = 2 * D.ps[D.entP0[i] + 1], a = [P[s1], P[s1 + 1]], c = [P[s1 + 2], P[s1 + 3]], d = [P[s2 + 2], P[s2 + 3]], at = new Map(e.p.attrs || []);
+      L.push({ cx: (a[0] + d[0]) / 2, cy: (a[1] + d[1]) / 2, w: Math.hypot(c[0] - a[0], c[1] - a[1]), h: Math.hypot(d[0] - c[0], d[1] - c[1]), r: Math.atan2(c[1] - a[1], c[0] - a[0]), paper: e.p.name.split('_')[1], own: 1, name: [at.get('圖號'), at.get('圖名')].filter(Boolean).join(' ') }); return;
+    }
+    const b = D.entBB.slice(4 * i, 4 * i + 4), w = b[2] - b[0], h = b[3] - b[1], p = D.entP0[i];
+    if (w > 0 && h > 0 && (e.t === 'INSERT' || (/POLYLINE/.test(e.t) && (D.pf[p] & 1) && D.pn[p] <= 5)) && ok(w, h) && Math.max(w, h) > big * 0.02) box(b);
+  });
+  if (!L.length && ok(D.ext[2] - D.ext[0], D.ext[3] - D.ext[1])) box(D.ext); // 整張圖就是一個圖框
+  const own = L.filter(o => o.own), use = own.length ? own : L; // 外框裡面的內框不算
+  return use.filter((a, i) => !use.some((b, j) => j !== i && Math.abs(a.cx - b.cx) < b.w / 2 && Math.abs(a.cy - b.cy) < b.h / 2 && (b.w > a.w * 1.001 || (Math.abs(b.w - a.w) <= a.w * .001 && j < i)))).sort((a, b) => Math.abs(b.cy - a.cy) > Math.min(a.h, b.h) / 2 ? b.cy - a.cy : a.cx - b.cx);
+}
+def('PUBFRAME', ['依圖框出圖', '圖框出圖'], async () => { publishDialog(); document.querySelector('.dlg [data-add="frame"]')?.click(); });
 def('FONTCHK', ['字型檢查', '字型', 'STYLE', 'ST', 'FONT', 'FONTALT'], async () => { const m = await loadEdit(); await m.toggle(editKit(), true); if (S.edit) await CMDS.EFONT.fn([]); });
 def('NEW', ['QNEW', '新增', '新圖'], async () => (await loadEdit()).newDrawing(editKit()), false);
 def('SAVE', ['QSAVE', 'SAVEAS', '存檔', '另存'], async () => {
@@ -510,7 +533,7 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   if (!w) location.href = url;
 }, false);
 def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '1.11.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.12.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -2543,7 +2566,7 @@ async function closeDoc() {
 
 // ---- 指令自動完成
 const CMD_DESC = {
-  FONTCHK: '字型檢查與替換（避免別台電腦變亂碼）', STAMARK: '自動標樁號（沿中心線）', PROFILE: '縱斷面圖（貼上 Excel 或用測量點產生）', PNODE: '節點編號 ①②③（竣工圖）', PIPETABLE: '管線匯整表、數量統計（匯出 Excel）', RTKLINE: '測量點連線成竣工圖', PRESULT: '管線／孔蓋測量成果表（CSV、Excel）',
+  RDLI: '線性標註（真正的尺寸標註，可連續）', RDAL: '對齊標註', RDRA: '半徑標註', RDDI: '直徑標註', RDAN: '角度標註', RQDIM: '整條聚合線逐段標註', RLE: '引線文字', DIMSET: '標註設定（出圖比例、字高、單位）', LAYEDIT: '圖層管理（改名、顏色、合併、刪除）', LEGEND: '圖例表', TITLEBLOCK: '加入圖框（施工圖、竣工圖、測量圖）', PUBFRAME: '依圖框出圖（每個圖框一張）', FONTCHK: '字型檢查與替換（避免別台電腦變亂碼）', STAMARK: '自動標樁號（沿中心線）', PROFILE: '縱斷面圖（貼上 Excel 或用測量點產生）', PNODE: '節點編號 ①②③（竣工圖）', PIPETABLE: '管線匯整表、數量統計（匯出 Excel）', RTKLINE: '測量點連線成竣工圖', PRESULT: '管線／孔蓋測量成果表（CSV、Excel）',
   EDIT: '編輯模式（移動、複製、旋轉、縮放、鏡射、刪除、改圖層／文字、畫線）', NEW: '新增空白圖', SAVE: '另存 DXF（含編輯內容）', OPEN: '開啟圖檔', SAMPLE: '載入範例圖檔（道路管線 TWD97）', ZOOM: '縮放（E 實際範圍 / W 視窗 / P 前一個）', PAN: '即時平移', REGEN: '重生', THEME: '背景顏色',
   MEA: '量長度（連續點選，顯示各段與合計）', OLEN: '物件長度（點選線、聚合線、弧，可累加）', PLEN: '沿線長度（沿著管線量兩點間長度）', PT: '點位（標示 P1、P2… 座標）', PTLIST: '點位表（複製到 Excel、CSV、定位）', GOTO: '輸入座標定位',
   RTK: '匯入 RTK 測量點（CSV / TXT：點號, E, N, 高程, 代碼）', RTKLIST: '測量點表（搜尋、代碼篩選、匯出 CSV / DXF）',
@@ -2879,7 +2902,7 @@ function optionsDialog() {
 // ---- 說明
 function helpDialog() {
   const rows = [
-    ['EDIT', '', '編輯模式開 / 關（開啟後 M 移動、CO 複製、RO 旋轉、SC 縮放、MI 鏡射、E 刪除、L 線、PL 聚合線、T 文字、ED 改文字）'], ['O / TR / EX', '', '偏移 / 修剪 / 延伸（編輯模式）'], ['F / CHA / AR', '', '圓角 / 倒角 / 陣列'], ['S / BR / J / X', '', '拉伸 / 打斷 / 接合 / 分解'], ['H / I / B', '', '填充 / 插入圖塊 / 建立圖塊'], ['FONTCHK', '', '字型檢查與替換'], ['NEW', '', '新增空白圖'], ['STAMARK / PROFILE', '', '標樁號 / 縱斷面圖'], ['PNODE / PIPETABLE', '', '節點編號 / 管線匯整表'], ['RTKLINE / PRESULT', '', '測點連線 / 測量成果表'], ['SAVE', 'Ctrl+S', '另存 DXF'],
+    ['EDIT', '', '編輯模式開 / 關（開啟後 M 移動、CO 複製、RO 旋轉、SC 縮放、MI 鏡射、E 刪除、L 線、PL 聚合線、T 文字、ED 改文字）'], ['O / TR / EX', '', '偏移 / 修剪 / 延伸（編輯模式）'], ['F / CHA / AR', '', '圓角 / 倒角 / 陣列'], ['S / BR / J / X', '', '拉伸 / 打斷 / 接合 / 分解'], ['H / I / B', '', '填充 / 插入圖塊 / 建立圖塊'], ['FONTCHK', '', '字型檢查與替換'], ['NEW', '', '新增空白圖'], ['STAMARK / PROFILE', '', '標樁號 / 縱斷面圖'], ['PNODE / PIPETABLE', '', '節點編號 / 管線匯整表'], ['RTKLINE / PRESULT', '', '測點連線 / 測量成果表'], ['DLI / DAL / QDIM', '', '線性 / 對齊 / 整條標註（編輯模式）'], ['DRA / DDI / DAN / LE', '', '半徑 / 直徑 / 角度 / 引線（編輯模式）'], ['LAYEDIT / LEGEND', '', '圖層管理 / 圖例表'], ['TITLEBLOCK / PUBFRAME', '', '加入圖框 / 依圖框出圖'], ['SAVE', 'Ctrl+S', '另存 DXF'],
     ['OPEN', 'Ctrl+O', '開啟 DWG / DXF'], ['Z / ZOOM', 'Z E、Z W、Z P', '實際範圍 / 視窗 / 前一個'], ['P / PAN', '中鍵拖曳', '即時平移'],
     ['RTK', '', '匯入 RTK 測量點'], ['RTKLIST', '', '測量點表'],
     ['STA', '', '樁號查詢 / 跳樁號'], ['GPS', '', '我的位置'], ['MLOG', '', '量測紀錄表'],
@@ -3097,9 +3120,9 @@ function pageJob(st, pg) {
     upm = fitU <= 1.0001 ? 1 : fitU; label = upm === 1 ? '1:1（配置）' : '符合紙張';
   } else {
     cx = pg.cx; cy = pg.cy; r = pg.r || 0;
-    const N = st.scale === 'custom' ? parseFloat(st.custom) : +st.scale;
+    const N = pg.fw ? pg.fw * LENK() * 1000 / PAPERS[st.paper][0] : st.scale === 'custom' ? parseFloat(st.custom) : +st.scale; // 圖框頁：比例由圖框寬度決定
     if (!(N > 0)) return null;
-    upm = N / 1000 / LENK(); label = `1:${N.toLocaleString()}`;
+    upm = N / 1000 / LENK(); label = `1:${(+N.toFixed(2)).toLocaleString()}`;
   }
   const c = Math.cos(r), n = Math.sin(r), ww = pw * upm, wh = ph * upm;
   const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [cx + c * a * ww / 2 - n * b * wh / 2, cy + n * a * ww / 2 + c * b * wh / 2]);
@@ -3135,6 +3158,7 @@ function publishDialog() {
         <button class="btn" type="button" data-add="along" title="點一條道路中心線或管線，依比例自動切成多張，每張轉正對齊線">沿線自動分張…</button>
         <button class="btn" type="button" data-add="grid" title="把整張圖依比例切成格狀多張">整張圖格狀分張</button>
         <button class="btn" type="button" data-add="place" title="在圖上一張一張點選圖框中心">在圖上放圖框…</button>
+        <button class="btn" type="button" data-add="frame" title="自動找出圖上的圖框，每個圖框一張，比例由圖框大小決定">依圖框出圖</button>
         <button class="btn" type="button" data-add="view">目前畫面</button>
         ${views.length ? `<button class="btn" type="button" data-add="views">具名視圖（${views.length}）</button>` : ''}
         ${layouts.length ? `<button class="btn" type="button" data-add="layouts">所有配置（${layouts.length}）</button>` : ''}
@@ -3158,7 +3182,7 @@ function publishDialog() {
     q('#pbTab').innerHTML = pubPages.length ? `<tr><th>#</th><th>名稱</th><th>內容</th><th></th></tr>` + pubPages.map((p, i) => `<tr class="click" data-i="${i}"><td class="num">${i + 1}</td><td><input type="text" data-name="${i}" value="${esc(p.name || '')}" style="width:100%;min-width:120px"></td><td class="muted">${p.kind === 'layout' ? '配置 ' + esc(D.layoutSets[p.li]?.name || '') : (p.r ? '模型・旋轉 ' + (p.r * 180 / Math.PI).toFixed(1) + '°' : '模型')}</td><td class="c" style="white-space:nowrap"><button class="ibtn" data-up="${i}" title="上移">↑</button><button class="ibtn" data-dn="${i}" title="下移">↓</button><button class="ibtn" data-del="${i}" title="刪除">×</button></td></tr>`).join('')
       : '<tr><td class="muted">還沒有圖紙。用上面的按鈕加入，例如「沿線自動分張」。</td></tr>';
     const jobs = pubPages.map(p => pageJob(st, p));
-    q('#pbInfo').textContent = pubPages.length ? `共 ${pubPages.length} 張，${st.paper} ${st.ori === 'landscape' ? '橫向' : '直向'}，比例 ${st.scale === 'custom' ? '1:' + st.custom : '1:' + st.scale}（配置頁為 1:1）。` : '';
+    q('#pbInfo').textContent = pubPages.length ? `共 ${pubPages.length} 張，${st.paper} ${st.ori === 'landscape' ? '橫向' : '直向'}${pubPages.some(p => !p.fw && p.kind !== 'layout') ? '，比例 1:' + (st.scale === 'custom' ? st.custom : st.scale) : ''}${pubPages.some(p => p.fw) ? '，圖框頁依圖框比例 ' + [...new Set(jobs.filter((j, i) => j && pubPages[i].fw).map(j => j.label))].slice(0, 4).join('、') : ''}${pubPages.some(p => p.kind === 'layout') ? '，配置頁 1:1' : ''}。` : '';
     S.ovHook = S.layout != null ? null : (c) => {
       jobs.forEach((j, i) => {
         if (!j || pubPages[i].kind !== 'model') return;
@@ -3196,7 +3220,13 @@ function publishDialog() {
     const a = e.target.closest('[data-add]')?.dataset.add; if (!a) return;
     read();
     const base = pubPages.length;
-    if (a === 'view') { if (S.layout != null) addPages([{ kind: 'layout', li: S.layout, name: D.layoutSets[S.layout].name }]); else addPages([{ kind: 'model', cx: S.view.cx, cy: S.view.cy, r: S.view.r || 0, name: `第 ${base + 1} 張` }]); }
+    if (a === 'frame') {
+      if (S.layout != null) setLayout(null); const fr = findFrames().slice(0, 200); if (!fr.length) { msg(`模型空間找不到圖框。${S.D.layoutSets?.length ? '這張圖有配置，可以改按「所有配置」；或' : '請'}先用「加入圖框」（圖框要是一個圖塊或封閉的長方形）。`, 'err'); return; }
+      const pp = fr.find(f => f.paper && PAPERS[f.paper])?.paper; if (pp) q('#pbP').value = pp; q('#pbO').value = fr[0].w >= fr[0].h ? 'landscape' : 'portrait'; q('#pbT').checked = false; read();
+      for (let i = pubPages.length - 1; i >= 0; i--) if (pubPages[i].fw) pubPages.splice(i, 1);
+      addPages(fr.map((f, i) => ({ kind: 'model', cx: f.cx, cy: f.cy, r: f.r, fw: Math.max(f.w, f.h), name: f.name || `圖框 ${i + 1}` })));
+    }
+    else if (a === 'view') { if (S.layout != null) addPages([{ kind: 'layout', li: S.layout, name: D.layoutSets[S.layout].name }]); else addPages([{ kind: 'model', cx: S.view.cx, cy: S.view.cy, r: S.view.r || 0, name: `第 ${base + 1} 張` }]); }
     else if (a === 'views') addPages(views.map(v => v.layout != null ? { kind: 'layout', li: v.layout, name: v.name } : { kind: 'model', cx: v.cx, cy: v.cy, r: v.r || 0, name: v.name }));
     else if (a === 'layouts') addPages(layouts.map(([i, L]) => ({ kind: 'layout', li: i, name: L.name })));
     else if (a === 'grid') {
@@ -3321,7 +3351,7 @@ async function publishRun(st, mode) {
   for (let i = 0; i < jobs.length; i++) {
     loading(true, `出圖中… ${i + 1} / ${jobs.length}`);
     await new Promise(r => setTimeout(r, 0));
-    const j = jobs[i]; if (st.title) j.title = `${pubPages[i].name || '第 ' + (i + 1) + ' 張'}　（${i + 1}/${jobs.length}）`;
+    const j = jobs[i]; j.frame = !!pubPages[i].fw; if (st.title && !j.frame) j.title = `${pubPages[i].name || '第 ' + (i + 1) + ' 張'}　（${i + 1}/${jobs.length}）`;
     const c = renderPrint(j, st);
     const b = await new Promise(r => c.toBlob(r, 'image/png'));
     c.width = c.height = 0;
@@ -3421,6 +3451,7 @@ function renderPrint(job, st) {
   renderTo(cx, v, job.W, job.H, 1, { theme: T, sel: false, grid: false, lwt: st.lwt, lineScale, layout: lay });
   cx.setTransform(1, 0, 0, 1, 0, 0);
   if (st.mk && lay == null) drawMarkups(cx, v, job.W, job.H, T, lineScale);
+  if (job.frame) return c; // 圖框本身已有比例、圖名，不再疊上比例尺
   // 比例尺與說明
   if (lay == null) {
     const mm = job.pxmm, k = LENK();

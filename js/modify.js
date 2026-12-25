@@ -3,6 +3,7 @@ import { S, msg, esc, fmtN, theme, toScreen, entVisible, updateSelectionUI, type
 import { DxfDoc, readTags, get, getN, set, del, num, transformRec, stripLinks, xf } from './dxfdoc.js';
 import * as G from './geom.js';
 let C; // edit.js 的內部工具
+export const bind = (core) => { C = core; };
 const CIRC = Math.PI * 2, DEG = 180 / Math.PI, O = () => C.O(), K = () => C.K;
 const pn = (t) => +t > 0 ? +t : null, pn0 = (t) => +t >= 0 && t !== '' ? +t : null;
 const mem = {};
@@ -227,27 +228,38 @@ export async function hatch(core) {
 }
 
 // ================================================================ 圖塊
+// 圖塊參照（含屬性）。vals 依屬性定義的順序；opt.fit(i, 值, tags)＝字寬係數
+export function buildInsert(core, b, p, k, a, vals, opt = {}) {
+  C = core; const d = C.E.doc, defs = b.recs.filter(r => r.t === 'ATTDEF').map(r => d.tagsOf(r)).filter(t => !(parseInt(get(t, 70) || '0') & 2)), hd = b.tags || readTags(d.u8, b.s, b.headEnd), bx = getN(hd, 10), by = getN(hd, 20), w = W(p), T = { bx, by, dx: p[0] + O()[0] - bx, dy: p[1] + O()[1] - by, k, a, m: 1 };
+  const r = C.ent('INSERT', [['AcDbBlockReference', ...(defs.length ? [66, '1'] : []), 2, b.name, 10, w[0], 20, w[1], 30, '0.0', 41, num(k), 42, num(k), 43, num(k), 50, num(((a * DEG) % 360 + 360) % 360)]]);
+  if (defs.length) { defs.forEach((t, i) => { let q = transformRec(t, T); if (!q) return; q = stripLinks(q); q[1] = 'ATTRIB'; set(q, 5, d.newHandle(), [0]); if (get(q, 330) !== undefined) set(q, 330, r.key); del(q, 3); for (let z = 0; z < q.length; z += 2) if (q[z] === 100 && q[z + 1].trim() === 'AcDbAttributeDefinition') q[z + 1] = 'AcDbAttribute'; const e = C.entEnd(q), v = vals[i] ?? ''; for (let z = e; z < q.length; z += 2) if (q[z] === 1) { q[z + 1] = C.enc(v); break; } if (opt.fit) { const f = opt.fit(i, v); if (f) set(q, 41, num(f), [50, 1]); } if (get(q, 8)?.trim() === '0') set(q, 8, get(r.tags, 8)); r.tags.push(...q); }); r.tags.push(0, 'SEQEND', 5, d.newHandle(), ...(d.r12 ? [] : [330, r.key, 100, 'AcDbEntity']), 8, get(r.tags, 8)); }
+  return r;
+}
+// 新圖塊（定義寫進交易）；recs 的處理碼與擁有者由 own 決定
+export function newBlock(core, tx, name, base, make, anon) {
+  C = core; const d = C.E.doc, nm = C.enc(name), br = d.tables.BLOCK_RECORD?.entries?.find(x => /^\*MODEL_SPACE$/i.test(x.name)); let own = null;
+  if (br) { own = d.newHandle(); let t = stripLinks(readTags(d.u8, br.s, br.e)); const i = t.findIndex((c, q) => q % 2 === 0 && c >= 1000); if (i >= 0) t = t.slice(0, i); set(t, 5, own); set(t, 2, nm); del(t, 310); if (get(t, 340) !== undefined) set(t, 340, '0'); tx.table('BLOCK_RECORD', t); }
+  const h = (n) => { const t = [0, n, 5, d.newHandle()]; if (own) t.push(330, own); if (!d.r12) t.push(100, 'AcDbEntity'); t.push(8, '0'); return t; }, recs = make(own), hd = h('BLOCK'); if (!d.r12) hd.push(100, 'AcDbBlockBegin'); hd.push(2, nm, 70, String((anon ? 1 : 0) | (recs.some(r => r.t === 'ATTDEF') ? 2 : 0)), 10, num(base[0]), 20, num(base[1]), 30, '0.0', 3, nm, 1, ''); const tl = h('ENDBLK'); if (!d.r12) tl.push(100, 'AcDbBlockEnd');
+  const b = { name: nm, tags: hd, tail: tl, recs }; tx.block(nm, b); return b;
+}
 export async function insert(core) {
   C = core; const d = C.E.doc, B = [...d.blocks.values()].filter(b => b.recs.length && !/^\*/.test(b.name) && !/\|/.test(b.name)).map(b => ({ b, n: C.dec(b.name) })).sort((a, b) => a.n.localeCompare(b.n, 'zh-Hant')); if (!B.length) { msg('這張圖沒有可插入的圖塊。可先用「建立圖塊」（B）。', 'err'); return; }
   const F = await import('./pipe.js'); F.setKit(K()); const one = S.sel.size === 1 ? S.D.ents[[...S.sel][0]] : null, cur = one?.t === 'INSERT' ? one.p?.name : mem.blk; clear();
   const v = await F.form('插入圖塊', 'insert', `<label class="pf">圖塊<span><select name="i" data-nosave="1" style="max-width:240px">${B.map((x, i) => `<option value="${i}"${x.n === cur ? ' selected' : ''}>${esc(x.n)}</option>`).join('')}</select></span></label><div class="pgrid">${F.num('k', '比例', 1)}${F.num('a', '旋轉角度', 0, ' °')}</div><p class="small muted">共 ${B.length} 個圖塊。先選取圖上的圖塊再執行，會直接帶入那一個。</p><p class="perr"></p>`, null, { check: F.pos(['k', '比例']) }); if (!v) return;
-  const { b, n } = B[+v.i]; mem.blk = n; const defs = b.recs.filter(r => r.t === 'ATTDEF').map(r => d.tagsOf(r)).filter(t => !(parseInt(get(t, 70) || '0') & 2)), hd = b.tags || readTags(d.u8, b.s, b.headEnd), bx = getN(hd, 10), by = getN(hd, 20), k = +v.k, a = (+v.a || 0) / DEG + (S.view.r || 0); let c = 0, vals = null;
+  const { b, n } = B[+v.i]; mem.blk = n; const defs = b.recs.filter(r => r.t === 'ATTDEF').map(r => d.tagsOf(r)).filter(t => !(parseInt(get(t, 70) || '0') & 2)), k = +v.k, a = (+v.a || 0) / DEG + (S.view.r || 0); let c = 0, vals = null;
   for (;;) {
     S.rubber = (g, p) => { const q = toScreen(p[0], p[1]); g.fillStyle = theme().sel; g.fillText(n, q[0] + 12, q[1] - 10); }; const p = await K().getPoint(`指定「${n}」插入點${c ? ' [復原(U)]' : ''} <結束>:`, { keywords: c ? ['U'] : [] }); S.rubber = null; if (!p) break; if (p.kw) { await undo(); c--; continue; }
-    if (defs.length) { const f = await F.form('圖塊屬性', 'attr', defs.map((t, i) => `<label class="pf">${esc(C.dec(get(t, 3) || get(t, 2) || '屬性'))}<span><input name="v${i}" data-nosave="1" style="width:180px" value="${esc(vals ? vals['v' + i] : C.dec(get(t, 1) || ''))}"></span></label>`).join('')); if (!f) break; vals = f; }
-    const w = W(p), T = { bx, by, dx: p[0] + O()[0] - bx, dy: p[1] + O()[1] - by, k, a, m: 1 }; const r = C.ent('INSERT', [['AcDbBlockReference', ...(defs.length ? [66, '1'] : []), 2, b.name, 10, w[0], 20, w[1], 30, '0.0', 41, num(k), 42, num(k), 43, num(k), 50, num(((a * DEG) % 360 + 360) % 360)]]);
-    if (defs.length) { const own = !d.r12; defs.forEach((t, i) => { let q = transformRec(t, T); if (!q) return; q = stripLinks(q); q[1] = 'ATTRIB'; set(q, 5, d.newHandle(), [0]); if (get(q, 330) !== undefined) set(q, 330, r.key); del(q, 3); for (let z = 0; z < q.length; z += 2) if (q[z] === 100 && q[z + 1].trim() === 'AcDbAttributeDefinition') q[z + 1] = 'AcDbAttribute'; const e = C.entEnd(q); for (let z = e; z < q.length; z += 2) if (q[z] === 1) { q[z + 1] = C.enc(vals['v' + i]); break; } if (get(q, 8)?.trim() === '0') set(q, 8, get(r.tags, 8)); r.tags.push(...q); }); r.tags.push(0, 'SEQEND', 5, d.newHandle(), ...(own ? [330, r.key, 100, 'AcDbEntity'] : []), 8, get(r.tags, 8)); }
+    if (defs.length) { const f = await F.form('圖塊屬性', 'attr', defs.map((t, i) => `<label class="pf">${esc(C.dec(get(t, 3) || get(t, 2) || '屬性'))}<span><input type="text" name="v${i}" data-nosave="1" style="width:180px" value="${esc(vals ? vals['v' + i] : C.dec(get(t, 1) || ''))}"></span></label>`).join('')); if (!f) break; vals = f; }
+    const r = buildInsert(C, b, p, k, a, defs.map((t, i) => vals['v' + i]));
     const tx = new C.Tx(`插入圖塊 ${n}`); tx.put(r); await C.commit(tx); c++;
   }
   if (c) C.done(`已插入 ${c} 個「${n}」。`);
 }
 export async function mkblock(core) {
   C = core; const recs = await C.pickRecs('選取要做成圖塊的物件:'); if (!recs) return; const d = C.E.doc, F = await import('./pipe.js'); F.setKit(K());
-  const v = await F.form('建立圖塊', 'mkblk', '<label class="pf">圖塊名稱<span><input name="n" data-nosave="1" style="width:200px" maxlength="80"></span></label><p class="perr"></p>', null, { check: (v) => !v.n.trim() ? '請輸入名稱' : /[<>/\\":;?*|=,`]/.test(v.n) ? '名稱不能含有 < > / \\ " : ; ? * | = , `' : d.blocks.has(C.enc(v.n.trim()).toUpperCase()) ? '已經有同名的圖塊' : null }); if (!v) return; const p = await K().getPoint('指定圖塊基準點:'); if (!p || p.kw) return;
-  const nm = C.enc(v.n.trim()), tx = new C.Tx(`建立圖塊 ${v.n.trim()}`), br = d.tables.BLOCK_RECORD?.entries?.find(x => /^\*MODEL_SPACE$/i.test(x.name)); let own = null;
-  if (br) { own = d.newHandle(); let t = stripLinks(readTags(d.u8, br.s, br.e)); const i = t.findIndex((c, q) => q % 2 === 0 && c >= 1000); if (i >= 0) t = t.slice(0, i); set(t, 5, own); set(t, 2, nm); del(t, 310); if (get(t, 340) !== undefined) set(t, 340, '0'); tx.table('BLOCK_RECORD', t); }
-  const h = (n) => { const t = [0, n, 5, d.newHandle()]; if (own) t.push(330, own); if (!d.r12) t.push(100, 'AcDbEntity'); t.push(8, '0'); return t; }, w = W(p), hd = h('BLOCK'); if (!d.r12) hd.push(100, 'AcDbBlockBegin'); hd.push(2, nm, 70, '0', 10, w[0], 20, w[1], 30, '0.0', 3, nm, 1, ''); const tl = h('ENDBLK'); if (!d.r12) tl.push(100, 'AcDbBlockEnd');
-  const rs = recs.map(r => { let t = C.rehandle(d.tagsOf(r), own); if (r.t === 'HATCH') t = C.hatchFree(t); return { key: key(t), t: r.t, tags: t }; }); tx.block(nm, { name: nm, tags: hd, tail: tl, recs: rs }); for (const r of recs) tx.del(r.key); const g = C.E.gone ||= new Set(); for (const r of recs) g.add(r.key);
+  const v = await F.form('建立圖塊', 'mkblk', '<label class="pf">圖塊名稱<span><input type="text" name="n" data-nosave="1" style="width:200px" maxlength="80"></span></label><p class="perr"></p>', null, { check: (v) => !v.n.trim() ? '請輸入名稱' : /[<>/\\":;?*|=,`]/.test(v.n) ? '名稱不能含有 < > / \\ " : ; ? * | = , `' : d.blocks.has(C.enc(v.n.trim()).toUpperCase()) ? '已經有同名的圖塊' : null }); if (!v) return; const p = await K().getPoint('指定圖塊基準點:'); if (!p || p.kw) return;
+  const nm = C.enc(v.n.trim()), tx = new C.Tx(`建立圖塊 ${v.n.trim()}`), w = W(p);
+  newBlock(C, tx, v.n.trim(), [p[0] + O()[0], p[1] + O()[1]], (own) => recs.map(r => { let t = C.rehandle(d.tagsOf(r), own); if (r.t === 'HATCH') t = C.hatchFree(t); return { key: key(t), t: r.t, tags: t }; })); for (const r of recs) tx.del(r.key); const g = C.E.gone ||= new Set(); for (const r of recs) g.add(r.key);
   tx.put(C.ent('INSERT', [['AcDbBlockReference', 2, nm, 10, w[0], 20, w[1], 30, '0.0', 41, '1.0', 42, '1.0', 43, '1.0', 50, '0.0']])); await C.commit(tx); mem.blk = v.n.trim(); C.done(`已建立圖塊「${v.n.trim()}」（${recs.length} 個物件）。要再放請用插入圖塊（I）。`);
 }
 

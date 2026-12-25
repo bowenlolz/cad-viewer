@@ -20,7 +20,7 @@ export function form(title, key, html, foot, opts = {}) {
     opts.setup && opts.setup(d, read); d.place();
   });
 }
-export const num = (n, l, v, u = '', w = 80) => `<label class="pf">${l}<span><input name="${n}" value="${v}" inputmode="decimal" style="width:${w}px">${u}</span></label>`;
+export const num = (n, l, v, u = '', w = 80) => `<label class="pf">${l}<span><input type="text" name="${n}" value="${v}" inputmode="decimal" style="width:${w}px">${u}</span></label>`;
 export const pos = (...n) => (v) => { for (const [k, l] of n) if (!(+v[k] > 0)) return `「${l}」請輸入大於 0 的數字`; return null; };
 
 // ================================================================ 標樁號
@@ -66,7 +66,7 @@ export async function profile(k) {
   K = k; const sv = S.survey && S.survey.pts.some(p => p.z != null && isFinite(p.z));
   const v = await form('縱斷面圖', 'profile', `<p class="small muted">從 Excel 複製後貼上。欄位：樁號、地面高、管頂高、管底高（有標題列會自動對應，缺的可留空）。</p>
     <textarea name="data" data-nosave="1" rows="8" placeholder="樁號&#9;地面高&#9;管頂高&#9;管底高&#10;0&#9;9.27&#9;&#9;7.27&#10;20&#9;9.20&#9;&#9;7.27"></textarea>
-    <div class="pinfo small"></div>${sv ? `<div class="pf">測量點帶入地面高<span>距中心線 <input data-off value="3" style="width:50px"> m 內 <button class="btn" data-rtk>帶入</button></span></div>` : ''}
+    <div class="pinfo small"></div>${sv ? `<div class="pf">測量點帶入地面高<span>距中心線 <input type="text" data-off value="3" style="width:50px"> m 內 <button class="btn" data-rtk>帶入</button></span></div>` : ''}
     <div class="pgrid">${num('od', '管外徑', 0.836, ' m')}${num('hs', '水平比例 1:', 500)}${num('vs', '垂直比例 1:', 100)}${num('len', '每段長度', 400, ' m')}${num('title', '圖名', '縱斷面圖', '', 130)}</div><p class="small muted">管外徑用來由管底推算管頂（或反過來）；不需要管線就把管頂、管底留空。</p><p class="perr"></p>`, null,
     { width: 560, check: (v) => { const r = parseProfile(v.data).rows; return r.length < 2 ? '至少要有兩個樁號的資料' : r.length > 3000 ? '一次最多 3,000 個樁號' : pos(['hs', '水平比例'], ['vs', '垂直比例'], ['len', '每段長度'])(v) || (r.some(o => (o.top == null) !== (o.bot == null)) && !(+v.od > 0) ? '有管底沒管頂時，請填管外徑' : null); },
       setup: (d) => {

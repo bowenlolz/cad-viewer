@@ -414,6 +414,24 @@
     <symbol id="i-font" viewBox="0 0 16 16">
       <path d="M1.8 12.6 5.4 3.4 9 12.6M3 9.6h4.8" fill="none" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.8 10.4l1.8 2 3-4" fill="none" stroke="var(--ic-acc)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
+    <symbol id="i-qdim" viewBox="0 0 16 16">
+      <path d="M1.8 12.6 6 8l4 2.4 4.2-5" fill="none" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/><path d="M1.6 9.2 5.4 5M7 4.6l3.2 2M11 6.2l2.2-2.8" fill="none" stroke="var(--ic-acc)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-dimset" viewBox="0 0 16 16">
+      <path d="M2 4.6h12M2 2.6v4M14 2.6v4" fill="none" stroke="var(--ic-acc)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 10.4h5M3 13h5M12 9v5M9.6 11.5h4.8" fill="none" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-legend" viewBox="0 0 16 16">
+      <rect x="2" y="2.4" width="12" height="11.2" rx="1" fill="none" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 5.6h3M4 8.2h3M4 10.8h3" fill="none" stroke="var(--ic-acc)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 5.6h3M9 8.2h3M9 10.8h3" fill="none" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-layedit" viewBox="0 0 16 16">
+      <path d="M7.6 2 13.4 4.8 7.6 7.6 1.8 4.8z" fill="var(--ic-soft)" stroke="var(--ic-base)" stroke-width="1.25" stroke-linejoin="round"/><path d="M1.8 8l4.6 2.2" fill="none" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 13.8l.5-2.2 4-4 1.7 1.7-4 4z" fill="var(--ic-acc-bg)" stroke="var(--ic-acc)" stroke-width="1.2" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-frame" viewBox="0 0 16 16">
+      <rect x="1.6" y="2.6" width="12.8" height="10.8" fill="none" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.4 9.2h6v4.2h-6zM8.4 11.2h6" fill="none" stroke="var(--ic-acc)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="i-pubframe" viewBox="0 0 16 16">
+      <rect x="1.6" y="1.8" width="9.4" height="7.6" fill="none" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 11.6h7.6V5" fill="none" stroke="var(--ic-base)" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/><path d="M9.6 14.2h4.8M12 11.8v4" fill="none" stroke="var(--ic-acc)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
     <symbol id="i-undo" viewBox="0 0 16 16">
       <path d="M5.4 5h5.2a3.3 3.3 0 0 1 0 6.6H6.2" fill="none" stroke="var(--ic-acc)" stroke-width="1.6" stroke-linecap="round"/>
       <path d="M6.4 2.4 3.4 5l3 2.6" fill="none" stroke="var(--ic-acc)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -518,6 +536,7 @@
     <button class="rtab" data-rt="edit">編輯</button>
     <button class="rtab" data-rt="survey">測量</button>
     <button class="rtab" data-rt="pipe">道路管線</button>
+    <button class="rtab" data-rt="draft">標註出圖</button>
     <button class="rtab" data-rt="annot">註解</button>
     <button class="rtab" data-rt="view">檢視</button>
     <button class="rtab" data-rt="output">輸出與說明</button>
@@ -716,6 +735,33 @@
         <button class="rb lg" data-cmd="RTKLINE" title="同代碼的測量點連成線，做竣工圖"><svg><use href="#i-rtkline"/></svg><span>測點連線</span></button>
         <button class="rb lg" data-cmd="PRESULT" title="管線、孔蓋成果表（CSV、Excel）"><svg><use href="#i-presult"/></svg><span>測量成果表</span></button>
       </div><div class="rtitle">竣工測量</div></section>
+    </div>
+
+    <!-- 標註出圖：真正的圖面物件 -->
+    <div class="rpanels" data-rp="draft">
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="RDLI" title="線性標註，可連續 (DLI)"><svg><use href="#i-dimlin"/></svg><span>線性標註</span></button>
+        <button class="rb lg" data-cmd="RDAL" title="對齊標註 (DAL)"><svg><use href="#i-dimali"/></svg><span>對齊標註</span></button>
+        <button class="rb lg" data-cmd="RQDIM" title="聚合線逐段標註 (QDIM)"><svg><use href="#i-qdim"/></svg><span>整條標註</span></button>
+        <div class="rcol">
+          <button class="rb sm" data-cmd="RDRA" title="半徑 (DRA)"><svg><use href="#i-rad"/></svg><span>半徑</span></button>
+          <button class="rb sm" data-cmd="RDDI" title="直徑 (DDI)"><svg><use href="#i-circle"/></svg><span>直徑</span></button>
+          <button class="rb sm" data-cmd="RDAN" title="角度 (DAN)"><svg><use href="#i-dimang"/></svg><span>角度</span></button>
+        </div>
+        <div class="rcol">
+          <button class="rb sm" data-cmd="RLE" title="引線文字 (LE)"><svg><use href="#i-leader"/></svg><span>引線</span></button>
+          <button class="rb sm" data-cmd="DIMSET" title="出圖比例、字高、單位"><svg><use href="#i-dimset"/></svg><span>標註設定</span></button>
+        </div>
+      </div><div class="rtitle">尺寸標註</div></section>
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="LAYEDIT" title="改名、顏色、線型、合併、刪除"><svg><use href="#i-layedit"/></svg><span>圖層管理</span></button>
+        <button class="rb lg" data-cmd="LEGEND" title="依圖層產生圖例表"><svg><use href="#i-legend"/></svg><span>圖例表</span></button>
+      </div><div class="rtitle">圖層與圖例</div></section>
+      <section class="rpanel"><div class="rbody">
+        <button class="rb lg" data-cmd="TITLEBLOCK" title="施工圖、竣工圖、測量圖"><svg><use href="#i-frame"/></svg><span>加入圖框</span></button>
+        <button class="rb lg" data-cmd="PUBFRAME" title="每個圖框一張，多頁 PDF"><svg><use href="#i-pubframe"/></svg><span>依圖框出圖</span></button>
+        <button class="rb lg" data-cmd="FONTCHK" title="避免在別台電腦變亂碼"><svg><use href="#i-font"/></svg><span>字型檢查</span></button>
+      </div><div class="rtitle">出圖</div></section>
     </div>
 
     <!-- 註解 -->

@@ -326,7 +326,7 @@ function fixEmbedded(u8, out = false) {
 // 解析元件讀 DXF 時會漏掉表格、把多重引線的文字讀成亂碼：這兩種直接從原文補
 function addDxfExtras(buf, db) {
   const u8 = new Uint8Array(buf), has = (w) => { const c0 = w.charCodeAt(0), c1 = w.charCodeAt(1), c5 = w.charCodeAt(5); for (let i = u8.indexOf(c0); i >= 0; i = u8.indexOf(c0, i + 1)) if (u8[i + 1] === c1 && u8[i + 5] === c5 && u8[i - 1] === 10) { let ok = true; for (let k = 0; k < w.length; k++) if (u8[i + k] !== w.charCodeAt(k)) { ok = false; break; } if (ok && u8[i - 2] !== 0) return true; } return false; };
-  const tb = has('ACAD_TABLE'), ml = has('MULTILEADER'); if (!tb && !ml) return;
+  const tb = has('ACAD_TABLE'), ml = has('MULTILEADER'), ld = has('LEADER'); if (!tb && !ml && !ld) return;
   const doc = new DxfDoc(buf), byH = new Map(), str = (s) => { const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return rawDecoder.decode(b); };
   const known = new Set((db.entities || []).map(e => String(e.handle).toUpperCase()));
   for (const r of doc.recs.values()) {
@@ -335,6 +335,10 @@ function addDxfExtras(buf, db) {
       const e = { type: 'ACAD_TABLE', handle: r.key, ownerBlockRecordSoftId: (get(t, 330) || '').trim(), layer: str(get(t, 8) || '0').trim(), colorIndex: col === undefined ? 256 : parseInt(col), colorName: '', lineType: '', lineweight: 29, lineTypeScale: 1, isVisible: true, isInPaperSpace: r.paper, xdata: [], startPoint: { x: getN(t, 10), y: getN(t, 20), z: 0 }, directionVector: { x: getN(t, 11, 1), y: getN(t, 21), z: 0 }, blockName: str(get(t, 2) || '').trim() };
       db.entities.push(e); for (const b of db.tables.BLOCK_RECORD?.entries || []) if (String(b.handle).toUpperCase() === e.ownerBlockRecordSoftId.toUpperCase() && b.entities && b.entities !== db.entities) b.entities.push(e);
     } else if (r.t === 'MULTILEADER') { const t = readTags(u8, r.s, r.e); const i = t.findIndex((c, q) => q % 2 === 0 && c === 304 && !/^LEADER_LINE\{/.test(t[q + 1])); if (i >= 0) byH.set(r.key, str(t[i + 1])); }
+  }
+  if (ld) { // 引線：箭頭開關與標註型式名稱
+    const L = new Map(), see = (r) => { if (r.t === 'LEADER' && r.s !== undefined) { const t = readTags(u8, r.s, r.e); L.set(r.key, [str(get(t, 3) || '').trim(), (get(t, 71) || '1').trim() !== '0']); } }; for (const r of doc.recs.values()) see(r); for (const b of doc.blocks.values()) for (const r of b.recs) see(r);
+    const fx = (l) => { for (const e of l || []) if (e.type === 'LEADER') { const q = L.get(String(e.handle).toUpperCase()); if (q) { e.styleName = q[0]; e.isArrowheadEnabled = q[1]; } } }; fx(db.entities); for (const b of db.tables.BLOCK_RECORD?.entries || []) if (b.entities !== db.entities) fx(b.entities);
   }
   if (byH.size) { const fix = (l) => { for (const e of l || []) if (e.type === 'MULTILEADER') { const s = byH.get(String(e.handle).toUpperCase()); if (s !== undefined) e.textContent = s; } }; fix(db.entities); for (const b of db.tables.BLOCK_RECORD?.entries || []) if (b.entities !== db.entities) fix(b.entities); }
 }
@@ -715,6 +719,11 @@ function catmull(fp, closed) {
     s = s.replace(/%%[cC]/g, 'Ø').replace(/%%[dD]/g, '°').replace(/%%[pP]/g, '±').replace(/%%[uUoOkK]/g, '').replace(/%%(\d{3})/g, (m, d) => { d = +d; return { 127: '°', 128: '±', 129: 'Ø', 130: 'Φ', 131: 'Φ', 132: 'Φ', 133: 'Φ' }[d] || (d < 32 || (d > 126 && d < 160) || d > 255 ? '□' : String.fromCharCode(d)); }).replace(/%%%/g, '%');
     return s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
   }
+  // 引線箭頭大小：物件的標註型式（含個別覆寫），沒有才用檔頭的設定
+  const dimSt = new Map(); for (const y of db.tables.DIMSTYLE?.entries || []) dimSt.set(String(y.name || '').toUpperCase(), y);
+  const dimAsz = (e) => {
+    let oS, oA; for (const x of e.xdata || []) { const v = x.value || []; if (!v.some(q => q.value === 'DSTYLE')) continue; for (let i = 0; i + 1 < v.length; i++) if (v[i].code === 1070 && v[i + 1].code === 1040) { if (v[i].value === 40) oS = v[i + 1].value; if (v[i].value === 41) oA = v[i + 1].value; } }
+    const y = dimSt.get(String(e.styleName || '').toUpperCase()); if (oS || oA) return (oA ?? y?.DIMASZ ?? 2.5) * (oS ?? y?.DIMSCALE ?? 1); if (!y) return (H.DIMASZ || 2.5) * (H.DIMSCALE || 1); return (y.DIMASZ ?? H.DIMASZ ?? 2.5) * ((y.DIMSCALE ?? H.DIMSCALE) || 1); };
   // 符號字型（Symbol、Wingdings、GDT）：檔案裡存的是英文字母，沒套用該字型就會看到不相干的字 → 換成對應的符號
   const fontOf = new Map(); for (const y of db.tables.STYLE?.entries || []) { fontOf.set(String(y.name || '').toUpperCase(), symKind(String(y.font || ''))); }
   function mtextPlain(s, sty) {
@@ -1096,7 +1105,7 @@ function catmull(fp, closed) {
         if (v.length >= 2) {
           const loc = []; for (const q of v) loc.push(q.x, q.y);
           addPoly(loc, false, M, st, { real: true });
-          if (e.isArrowheadEnabled !== false) arrowHead(v[0], v[1], (H.DIMASZ || 2.5) * (H.DIMSCALE || 1), M, st);
+          if (e.isArrowheadEnabled !== false) arrowHead(v[0], v[1], dimAsz(e), M, st);
         }
         break;
       }
