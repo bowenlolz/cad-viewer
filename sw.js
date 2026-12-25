@@ -1,7 +1,7 @@
 // 離線快取：同一版本的介面、JavaScript 與 WASM 一起更新。
 // 發佈核心資源變更時，必須同步更新 VERSION。
 const PREFIX = 'cadv:' + self.registration.scope + ':';
-const VERSION = PREFIX + '1.13.0';
+const VERSION = PREFIX + '1.13.1';
 const RUNTIME = VERSION + ':runtime';
 const FILES = [
   './', 'index.html', 'css/app.css', 'js/app.js', 'js/commands.js', 'js/worker.js', 'js/aci.js', 'js/edit.js', 'js/dxfdoc.js', 'js/blank.js', 'js/pipe.js', 'js/modify.js', 'js/geom.js', 'js/annot.js', 'js/xref.js',

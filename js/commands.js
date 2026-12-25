@@ -537,8 +537,8 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   const w = window.open(url, '_blank', 'noopener');
   if (!w) location.href = url;
 }, false);
-def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '1.13.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+def('ABOUT', [], async () => infoDialog('關於墨線 Moline', [
+  ['版本', '1.13.1'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -1067,7 +1067,7 @@ function packOf(includeDrawing) {
   const sta = D.sta ? { pts: D.sta.path.pts.map(absPt), arcs: (D.sta.path.arcs || []).map(A => ({ ...A, c: absPt(A.c) })), s0: D.sta.s0, rev: !!D.sta.rev } : null;
   const sv = S.survey ? { pts: S.survey.pts.map(p => [p.id, p.E, p.N, p.z ?? null, p.code || '']), hidden: S.survey.hidden, src: S.survey.src, crs: S.survey.crs || 'SAME' } : null;
   return {
-    type: PACK_TYPE, v: 1, created: new Date().toISOString(), by: 'CAD 看圖',
+    type: PACK_TYPE, v: 1, created: new Date().toISOString(), by: '墨線',
     file: { name: S.file.name, size: S.file.size }, units: S.units, crs: S.crs, crsSet: !!S.crsSet, calib: S.calib || null,
     markups: mk, survey: sv, sta, views, pub,
     drawing: includeDrawing && S.file.buf ? { name: S.file.name, b64: b64of(new Uint8Array(S.file.buf)) } : null,
@@ -1108,7 +1108,7 @@ def('MKLOAD', ['匯入量測資料', 'MKIMPORT', 'LOADDATA'], async () => {
 async function importPack(file) {
   let P;
   try { P = JSON.parse(await file.text()); } catch { msg('這不是量測資料檔（無法讀取）。', 'err'); return false; }
-  if (!P || P.type !== PACK_TYPE) { msg('這不是 CAD 看圖的量測資料檔。', 'err'); return false; }
+  if (!P || P.type !== PACK_TYPE) { msg('這不是墨線的量測資料檔。', 'err'); return false; }
   const who = `${P.file?.name || '?'}（${new Date(P.created).toLocaleString('zh-TW', { hour12: false })}）`;
   // 沒開圖、或附帶的圖跟目前不同 → 先開附帶的圖
   const same = S.file && P.file && S.file.name === P.file.name && S.file.size === P.file.size;
@@ -2559,8 +2559,8 @@ async function closeDoc() {
   gpsStop(true);
   S.D = null; S.file = null; S.sel.clear(); S.markups = []; S.hover = -1;
   A.$('#docTab').hidden = true;
-  A.$('#ttl').textContent = 'CAD 看圖';
-  document.title = 'CAD 看圖 - DWG / DXF 檢視器';
+  A.$('#ttl').textContent = '墨線';
+  document.title = '墨線 Moline｜工程圖檢視與量測';
   A.$('#layoutTabs').innerHTML = '';
   A.$('#layerComboVal').innerHTML = '<span class="muted">（尚未開啟圖檔）</span>';
   A.$('#layerDrop').innerHTML = '';

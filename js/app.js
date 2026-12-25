@@ -1,4 +1,4 @@
-// CAD 看圖 — AutoCAD 經典介面的 DWG / DXF 檢視器
+// 墨線 — AutoCAD 經典介面的 DWG / DXF 檢視器
 import { ACI } from './aci.js';
 import { initCommands } from './commands.js';
 
@@ -462,11 +462,11 @@ function setDoc(D) {
   S.redo = [];
   refreshMeasurementLabels();
   S.viewStack = [];
-  $('#ttl').innerHTML = `CAD 看圖&nbsp;&nbsp;<b>${esc(D.info.name)}</b>`;
+  $('#ttl').innerHTML = `墨線&nbsp;&nbsp;<b>${esc(D.info.name)}</b>`;
   $('#docTabName').textContent = D.info.name;
   $('#docTab').hidden = false;
   showStart(false);
-  document.title = `${D.info.name} - CAD 看圖`;
+  document.title = `${D.info.name} - 墨線`;
   // 配置頁籤
   $('#layoutTabs').innerHTML = (D.layoutSets || []).map((L, i) => `<button class="tab${L.empty ? ' dis' : ''}" data-li="${i}" title="${L.empty ? '空白配置' : esc(L.name) + '（' + L.viewports.length + ' 個視埠）'}">${esc(L.name)}</button>`).join('');
   for (const b of $$('#tabs .tab')) b.classList.toggle('on', b.dataset.tab === 'model');
@@ -1897,7 +1897,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   }).catch(() => { });
 }
 renderRecent();
-msg('CAD 看圖 已就緒。開啟 DWG / DXF 後直接輸入指令，F1 看說明。');
+msg('墨線已就緒。開啟 DWG / DXF 後直接輸入指令，F1 看說明。');
 setPrompt('指令:');
 { // 上次開檔途中網頁被重新載入（多半是手機記憶體不足）
   const o = store.get('opening', null);

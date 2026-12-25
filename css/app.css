@@ -1,4 +1,4 @@
-/* CAD 看圖 — 現代深色工程介面 */
+/* 墨線 Moline — 現代深色工程介面 */
 :root {
   color-scheme: dark;
   --frame: #161b22;      /* 外框、標題列、狀態列 */
@@ -191,6 +191,7 @@ body.rib-min.rib-pop #ribbon { display: block; position: absolute; left: 0; righ
 .st-brand { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
 .st-brand svg { width: 46px; height: 46px; filter: drop-shadow(0 4px 12px rgba(56,189,248,.25)); }
 .st-brand b { display: block; font-size: 26px; font-weight: 700; color: #fff; letter-spacing: .02em; line-height: 1.15; }
+.st-brand b i { font-style: normal; font-weight: 400; font-size: 15px; letter-spacing: .06em; color: var(--tx3); margin-left: 9px; }
 .st-brand span { font-size: 13.5px; color: var(--tx3); }
 .st-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 20px; }
 .st-badge { font-size: 11px; color: #93c5fd; background: rgba(14,165,233,.12); border: 1px solid rgba(56,189,248,.22); border-radius: 999px; padding: 2px 9px; }

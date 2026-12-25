@@ -1,7 +1,7 @@
 {
   "name": "cad-viewer-tools",
   "private": true,
-  "description": "建置 CAD 看圖離線單檔版",
+  "description": "建置 墨線離線單檔版",
   "scripts": { "offline": "node build-offline.mjs" },
   "devDependencies": { "esbuild": "0.28.2" }
 }
