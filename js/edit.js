@@ -61,7 +61,7 @@ function enter() {
 }
 function leave() { if (E) E.on = false; S.edit = null; document.body.classList.remove('editing'); syncUI(); requestRender(); }
 // 換檔、關檔之前：未存的修改先寫成草稿
-export async function flush() { if (E && E.dirty) { clearTimeout(E.dt); await saveDraft(E); } if (E) leave(); E = null; syncUI(); }
+export async function flush() { while (E) { const q = E.q; await q; if (!E || q === E.q) break; } if (E && E.dirty) { clearTimeout(E.dt); await saveDraft(E); } if (E) leave(); E = null; syncUI(); }
 export const isDirty = () => !!(E && E.dirty);
 export const isOpen = () => !!(E && E.D === S.D);
 
@@ -600,11 +600,35 @@ async function newLayer() {
   if (!v || !v.n) return;
   if (/[<>/\\":;?*|=,`]/.test(v.n)) { msg('圖層名稱不能含有 < > / \\ " : ; ? * | = , `', 'err'); return; }
   if (E.lay.has(v.n.toUpperCase())) { msg(`圖層「${v.n}」已存在。`, 'err'); return; }
+  const tx = new Tx(`新增圖層 ${v.n}`); tx.table('LAYER', layerTags(v.n, v.c, v.l)); await commit(tx);
+  E.cur.layer = v.n; msg(`已新增圖層「${v.n}」並設為目前圖層。`, 'res'); syncUI();
+}
+function layerTags(name, color, lt) {
+  const v = { n: name, c: String(color), l: lt };
   const base = E.doc.layerTags('0'); let t = base ? stripLinks(base) : [0, 'LAYER', 2, '0', 70, '0', 62, '7', 6, 'CONTINUOUS'];
   if (get(t, 5) !== undefined) set(t, 5, E.doc.newHandle()); set(t, 2, enc(v.n)); set(t, 70, '0'); set(t, 62, v.c); del(t, 420); set(t, 6, v.l || 'CONTINUOUS'); set(t, 290, '1', [6]); if (E.doc.r12) del(t, 290);
   const i = t.findIndex((c, q) => q % 2 === 0 && c >= 1000); if (i >= 0) t = t.slice(0, i);
-  const tx = new Tx(`新增圖層 ${v.n}`); tx.table('LAYER', t); await commit(tx);
-  E.cur.layer = v.n; msg(`已新增圖層「${v.n}」並設為目前圖層。`, 'res'); syncUI();
+  return t;
+}
+// ---- 給其他模組（道路管線工具）畫圖用：座標都是圖面座標（相對 D.origin）
+export async function painter(k, label) {
+  init(k); if (!editing()) { const t = document.querySelector('.rtab.on'); await toggle(k, true); if (t && !document.body.classList.contains('rib-min')) t.click(); } if (!editing()) return null;
+  await E.q; const tx = new Tx(label), made = new Set(), cur = E.cur;
+  const on = (layer, color, fn) => {
+    if (!E.lay.has(layer.toUpperCase()) && !made.has(layer)) { made.add(layer); tx.table('LAYER', layerTags(layer, color, 'Continuous')); }
+    E.cur = { layer, color: 'bylayer', lt: 'ByLayer', lw: -1 }; let r; try { r = fn(); } finally { E.cur = cur; } tx.put(r); return r;
+  };
+  let n = 0;
+  return {
+    get n() { return n; },
+    line(l, c, a, b) { n++; const A = W(a), B = W(b); on(l, c, () => ent('LINE', [['AcDbLine', 10, num(A[0]), 20, num(A[1]), 30, '0.0', 11, num(B[0]), 21, num(B[1]), 31, '0.0']])); },
+    poly(l, c, pts, closed) { n++; on(l, c, () => poly(pts, !!closed)); },
+    circle(l, c, p, r) { n++; const q = W(p); on(l, c, () => ent('CIRCLE', [['AcDbCircle', 10, num(q[0]), 20, num(q[1]), 30, '0.0', 40, num(r)]])); },
+    point(l, c, p, z = 0) { n++; const q = W(p); on(l, c, () => ent('POINT', [['AcDbPoint', 10, num(q[0]), 20, num(q[1]), 30, num(z)]])); },
+    // ha：0 左 1 中 2 右；va：0 基線 1 下 2 中 3 上
+    text(l, c, p, t, h, a = 0, ha = 0, va = 0) { n++; const q = W(p), j = ha || va; on(l, c, () => ent('TEXT', [['AcDbText', 10, num(q[0]), 20, num(q[1]), 30, '0.0', 40, num(h), 1, enc(String(t)), 50, num(((a * 180 / Math.PI) % 360 + 360) % 360), ...(j ? [72, String(ha), 11, num(q[0]), 21, num(q[1]), 31, '0.0'] : [])], ['AcDbText', ...(j ? [73, String(va)] : [])]])); },
+    async commit() { const k = await commit(tx); syncUI(); return k; },
+  };
 }
 
 // ================================================================ 文字

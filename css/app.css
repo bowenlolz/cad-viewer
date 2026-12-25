@@ -528,3 +528,13 @@ body:not(.editing) .rb.ed { opacity: .38; }
 .edchip { background: rgba(14,165,233,.2); color: #7dd3fc; border: 1px solid rgba(56,189,248,.45); border-radius: 4px; font-size: 11px; padding: 2px 8px; margin-right: 4px; cursor: pointer; white-space: nowrap; }
 .edchip.dirty { background: rgba(234,88,12,.24); color: #fdba74; border-color: rgba(251,146,60,.5); }
 @media (max-width: 700px) { body.editing #coords { display: none; } .edchip { padding: 2px 6px; } .epf select { font-size: 16px; height: 30px; } }
+
+/* 道路管線工具的表單 */
+.pform .pf { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 7px 0; }
+.pform .pf span { white-space: nowrap; }
+.pform .pc { display: inline-flex; align-items: center; gap: 5px; margin: 5px 14px 5px 0; }
+.pform .pgrid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 22px; }
+.pform textarea { width: 100%; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+.pform .pinfo { min-height: 18px; color: #38bdf8; }
+.pform .perr { color: #f87171; margin: 6px 0 0; min-height: 18px; }
+@media (max-width: 700px) { .pform .pgrid { grid-template-columns: 1fr; } .pform input, .pform select, .pform textarea { font-size: 16px; } }

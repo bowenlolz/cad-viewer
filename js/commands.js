@@ -453,6 +453,16 @@ const editKit = () => ({
   def: (name, al, fn, nd, desc) => { def(name, al, fn, nd); CMDS[name].edit = true; if (desc) CMD_DESC[name] = desc; },
 });
 def('EDIT', ['編輯', '編輯模式', 'EDITMODE'], async () => (await loadEdit()).toggle(editKit()), false);
+// ---------------------------------------------------------------- 道路管線工具（用到才載入）
+let pipeMod = null;
+const pipeKit = () => ({ ...editKit(), loadEdit, fmtSta, parseSta, pickCenterline, staAt, pointAtS, pathOfPrim, projectPath, makeZip, updateCrsChip, ask });
+const pipeCmd = (fn) => async (args) => { pipeMod ||= await import('./pipe.js'); await pipeMod[fn](pipeKit(), args); };
+def('STAMARK', ['標樁號', '自動樁號', 'STAKE'], pipeCmd('stamark'));
+def('PROFILE', ['縱斷面', '縱斷面圖', 'LONGSECTION'], pipeCmd('profile'));
+def('PNODE', ['節點', '節點編號', 'NODE'], pipeCmd('pnode'));
+def('PIPETABLE', ['管線匯整', '管線匯整表', '數量表', 'QTY'], pipeCmd('pipetable'));
+def('RTKLINE', ['測量點連線', '竣工連線', 'ASBUILT'], pipeCmd('rtkline'));
+def('PRESULT', ['測量成果表', '成果表'], pipeCmd('presult'));
 def('NEW', ['QNEW', '新增', '新圖'], async () => (await loadEdit()).newDrawing(editKit()), false);
 def('SAVE', ['QSAVE', 'SAVEAS', '存檔', '另存'], async () => {
   const m = await loadEdit(); m.init(editKit());
@@ -499,7 +509,7 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   if (!w) location.href = url;
 }, false);
 def('ABOUT', [], async () => infoDialog('關於 CAD 看圖', [
-  ['版本', '1.9.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.10.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -2532,6 +2542,7 @@ async function closeDoc() {
 
 // ---- 指令自動完成
 const CMD_DESC = {
+  STAMARK: '自動標樁號（沿中心線）', PROFILE: '縱斷面圖（貼上 Excel 或用測量點產生）', PNODE: '節點編號 ①②③（竣工圖）', PIPETABLE: '管線匯整表、數量統計（匯出 Excel）', RTKLINE: '測量點連線成竣工圖', PRESULT: '管線／孔蓋測量成果表（CSV、Excel）',
   EDIT: '編輯模式（移動、複製、旋轉、縮放、鏡射、刪除、改圖層／文字、畫線）', NEW: '新增空白圖', SAVE: '另存 DXF（含編輯內容）', OPEN: '開啟圖檔', SAMPLE: '載入範例圖檔（道路管線 TWD97）', ZOOM: '縮放（E 實際範圍 / W 視窗 / P 前一個）', PAN: '即時平移', REGEN: '重生', THEME: '背景顏色',
   MEA: '量長度（連續點選，顯示各段與合計）', OLEN: '物件長度（點選線、聚合線、弧，可累加）', PLEN: '沿線長度（沿著管線量兩點間長度）', PT: '點位（標示 P1、P2… 座標）', PTLIST: '點位表（複製到 Excel、CSV、定位）', GOTO: '輸入座標定位',
   RTK: '匯入 RTK 測量點（CSV / TXT：點號, E, N, 高程, 代碼）', RTKLIST: '測量點表（搜尋、代碼篩選、匯出 CSV / DXF）',
@@ -2867,7 +2878,7 @@ function optionsDialog() {
 // ---- 說明
 function helpDialog() {
   const rows = [
-    ['EDIT', '', '編輯模式開 / 關（開啟後 M 移動、CO 複製、RO 旋轉、SC 縮放、MI 鏡射、E 刪除、L 線、PL 聚合線、T 文字、ED 改文字）'], ['NEW', '', '新增空白圖'], ['SAVE', 'Ctrl+S', '另存 DXF'],
+    ['EDIT', '', '編輯模式開 / 關（開啟後 M 移動、CO 複製、RO 旋轉、SC 縮放、MI 鏡射、E 刪除、L 線、PL 聚合線、T 文字、ED 改文字）'], ['NEW', '', '新增空白圖'], ['STAMARK / PROFILE', '', '標樁號 / 縱斷面圖'], ['PNODE / PIPETABLE', '', '節點編號 / 管線匯整表'], ['RTKLINE / PRESULT', '', '測點連線 / 測量成果表'], ['SAVE', 'Ctrl+S', '另存 DXF'],
     ['OPEN', 'Ctrl+O', '開啟 DWG / DXF'], ['Z / ZOOM', 'Z E、Z W、Z P', '實際範圍 / 視窗 / 前一個'], ['P / PAN', '中鍵拖曳', '即時平移'],
     ['RTK', '', '匯入 RTK 測量點'], ['RTKLIST', '', '測量點表'],
     ['STA', '', '樁號查詢 / 跳樁號'], ['GPS', '', '我的位置'], ['MLOG', '', '量測紀錄表'],
@@ -2886,7 +2897,7 @@ function helpDialog() {
   const d = dialog('使用說明', `<div class="helpdoc">
     <h3>基本操作</h3>
     <p>跟 AutoCAD 一樣：直接用鍵盤打指令縮寫，按 <code>Enter</code> 或 <code>空白鍵</code> 執行；空白鍵在指令列空著時會重複上一個指令。<code>Esc</code> 取消。點滑鼠右鍵等於 Enter。</p>
-    <p><b>介面</b>：上方功能區分「常用、編輯、測量、註解、檢視、輸出與說明」頁籤，雙按頁籤或按右側箭頭可縮小功能區。指令列浮在繪圖區下方，打字時會自動建議指令（可打中文搜尋，例如「面積」），↑↓ 選擇、Tab 或 Enter 執行。</p>
+    <p><b>介面</b>：上方功能區分「常用、編輯、測量、道路管線、註解、檢視、輸出與說明」頁籤，雙按頁籤或按右側箭頭可縮小功能區。指令列浮在繪圖區下方，打字時會自動建議指令（可打中文搜尋，例如「面積」），↑↓ 選擇、Tab 或 Enter 執行。</p>
     <p><b>滑鼠</b>：滾輪縮放、按住中鍵拖曳平移、雙按中鍵縮放到實際範圍。左鍵點物件可選取；由左往右框選＝完全框住才選（藍色），由右往左＝碰到就選（綠色虛線）。雙按物件開啟特性。</p>
     <p><b>手機 / 平板</b>：單指拖曳平移、兩指縮放、點一下選取、<b>長按物件</b>看特性。iPhone / iPad 匯出的檔案會出現分享表單，選「儲存到檔案」即可。量測時點一下放點，會自動鎖點到端點、中點、交點等。</p>
     <p><b>輸入座標</b>：要求指定點時可打 <code>x,y</code>（絕對座標）、<code>@dx,dy</code>（相對座標）、<code>@距離&lt;角度</code>，或直接打一個數字沿游標方向。</p>

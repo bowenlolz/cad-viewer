@@ -114,6 +114,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
   <a href="#select">快速選取與屬性擷取</a>
   <a href="#views">旋轉畫面、視圖、配置</a>
   <a href="#edit">編輯圖面（編輯模式）</a>
+  <a href="#pipe">道路管線工具</a>
   <a href="#draw">標註層繪圖</a>
   <a href="#calib">比例校正</a>
   <a href="#layers">圖層與特性</a>
@@ -370,6 +371,32 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 </ul>
 </section>
 
+<section id="pipe">
+<h2>道路管線工具</h2>
+<p>在「道路管線」頁籤。畫出來的都是真正的圖面物件，會自動進入編輯模式，按復原可整批取消，最後用 Ctrl+S 另存 DXF。</p>
+<h3>標樁號 <code>STAMARK</code></h3>
+<p>點中心線 → 輸入起點樁號 → 設間距、字高、標在哪一側。起點在另一端時，勾「樁號方向相反」。</p>
+<h3>縱斷面圖 <code>PROFILE</code></h3>
+<figure><img src="img/profile.jpg" alt="縱斷面圖" loading="lazy"><figcaption>貼上 Excel 資料後畫出的縱斷面圖</figcaption></figure>
+<ul>
+<li>在 Excel 選取「樁號、地面高、管頂高、管底高」整塊複製，貼進視窗。有標題列會自動對應欄位，順序不限。</li>
+<li>只有管底時，會用管外徑推算管頂。挖深、單距、坡度自動計算。</li>
+<li>已匯入 RTK 測量點並選好中心線時，可按「帶入」取得地面高，再補上管底高。</li>
+<li>線路長會自動分段往下排。畫完會告訴你最大挖深、最小覆土在哪個樁號。</li>
+</ul>
+<h3>節點編號 <code>PNODE</code> 與管線匯整表 <code>PIPETABLE</code></h3>
+<ul>
+<li>依序點管線的節點，標上 ①②③。</li>
+<li>選取管線後執行管線匯整表，會依節點分成 1→2、2→3，算出長度，並匯出 Excel（管溝體積、管體積、CLSM 都是公式，改深度或寬度會重算）。</li>
+<li>同一個 Excel 另有全圖的圖層長度、圖塊數量兩張表。</li>
+</ul>
+<h3>測點連線 <code>RTKLINE</code> 與測量成果表 <code>PRESULT</code></h3>
+<ul>
+<li>測點連線：相同代碼的測量點依匯入順序連成線，圖層用代碼命名，可標點號和高程。兩點太遠會斷開。</li>
+<li>測量成果表：分成管線、孔蓋兩個 CSV，另附 Excel。可檢查管線點距（台水直線 100 m、中油直線 12 m）。埋設深度、道路邊距要自己填。</li>
+</ul>
+</section>
+
 <section id="draw">
 <h2>標註層繪圖</h2>
 <p class="small">以下是<b>沒有</b>開編輯模式時的用法。</p>
@@ -510,6 +537,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <tr><td><code>Z</code> (<code>Z E</code> / <code>Z W</code> / <code>Z P</code>) / <code>P</code></td><td>縮放 / 平移</td><td>實際範圍 / 視窗 / 前一個</td></tr>
 <tr><td><code>RL</code> / <code>RC</code> / <code>MKT</code> / <code>U</code> / <code>MKCLEAR</code></td><td>紅線 / 修訂雲形 / 文字 / 復原 / 清除標註</td><td></td></tr>
 <tr><td><code>PLOT</code> / <code>PNGOUT</code> / <code>DXFOUT</code> / <code>MKDXF</code></td><td>列印 / 匯出圖片 / 轉存 DXF / 標註 DXF</td><td></td></tr>
+<tr><td><code>STAMARK</code> / <code>PROFILE</code> / <code>PNODE</code> / <code>PIPETABLE</code> / <code>RTKLINE</code> / <code>PRESULT</code></td><td>標樁號 / 縱斷面圖 / 節點編號 / 管線匯整表 / 測點連線 / 測量成果表</td><td>詳見「道路管線工具」</td></tr>
 <tr><td><code>EDIT</code> / <code>NEW</code> / <code>SAVE</code></td><td>編輯模式 / 新圖 / 另存 DXF</td><td>詳見「編輯圖面」</td></tr>
 <tr><td><code>UN</code> / <code>OP</code> / <code>RE</code></td><td>圖面單位 / 選項 / 重生</td><td></td></tr>
 </table></div>
@@ -543,7 +571,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <p>原始碼：<a href="https://github.com/bowenlolz/cad-viewer">github.com/bowenlolz/cad-viewer</a>（GPL-3.0）。DWG 解析使用 libredwg-web。</p>
 </section>
 
-<footer>CAD 看圖 1.9.0 使用說明　·　<a href="../">開啟 CAD 看圖</a>　·　<a href="https://github.com/bowenlolz/cad-viewer">GitHub</a></footer>
+<footer>CAD 看圖 1.10.0 使用說明　·　<a href="../">開啟 CAD 看圖</a>　·　<a href="https://github.com/bowenlolz/cad-viewer">GitHub</a></footer>
 </main>
 </div>
 
