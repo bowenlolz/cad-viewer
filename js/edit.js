@@ -53,7 +53,7 @@ async function begin(bytes) { // bytes：草稿或已轉好的 DXF
 }
 function enter() {
   E.on = true;
-  S.edit = { alias: ALIASES, gripPts, gripClick, dblclick, del: () => K.run('EERASE'), n: () => E.undo.length, save: () => K.run('ESAVE') };
+  S.edit = { alias: ALIASES, gripPts, gripClick, dblclick, del: () => K.run('EERASE'), n: () => E.undo.length, idle: () => E ? E.q : null, save: () => K.run('ESAVE') };
   document.body.classList.add('editing');
   const t = document.querySelector('.rtab[data-rt="edit"]'); if (t && !document.body.classList.contains('rib-min')) t.click();
   const qb = $('#quickbar'); if (qb) qb.scrollLeft = 0;
@@ -170,8 +170,11 @@ function step(from, to, side, word) { // 排隊執行：連按 Ctrl+Z 也不會�
 }
 function touched() {
   if (S.file?.blank && !S.crsSet && S.D.ents.length) { S.crs = guessCrs(S.D, S.units); K.crsChip(); }
-  E.dirty = E.savedAt != null || E.undo.length > 0 || !!E.restored; syncUI();
-  const st = E; clearTimeout(st.dt); st.dt = setTimeout(() => saveDraft(st), st.doc.u8.length > 2e7 ? 15000 : 2500);
+  // 復原回到「上次存檔（或剛開檔）」的狀態就不算未存，草稿也一併清掉
+  const n = E.savedAt || 0; E.dirty = !!E.restored || E.undo.length !== n || (n > 0 && E.undo[n - 1] !== E.savedTx); syncUI();
+  const st = E; clearTimeout(st.dt);
+  if (!st.dirty) { if (st.key) st.dp = (st.dp || Promise.resolve()).then(() => st.dirty ? 0 : draftDel(st.key)).catch(() => { }); return; }
+  st.dt = setTimeout(() => saveDraft(st), st.doc.u8.length > 2e7 ? 15000 : 2500);
 }
 
 const redraw = async (tx) => { if (tx.full) { loading(true, '更新圖面…'); try { await reload(); readLayers(); } finally { loading(false); } } else await refresh([...tx.recs.keys()], !!tx.tabs); };
@@ -578,7 +581,7 @@ async function add(label, rec) { const tx = new Tx(label); tx.put(rec); await co
 function ent(type, subs, trailing) { // 建立新物件
   const d = E.doc, h = d.newHandle(), c = E.cur, t = [0, type, 5, h];
   if (!d.r12) { if (d.modelOwner) t.push(330, d.modelOwner); t.push(100, 'AcDbEntity'); }
-  t.push(8, rawLayer(c.layer)); if (c.lt !== 'ByLayer') t.push(6, c.lt); if (c.color !== 'bylayer') t.push(62, String(c.color)); if (c.lw !== -1 && d.version >= 'AC1015') t.push(370, String(c.lw));
+  t.push(8, rawLayer(c.layer)); if (c.lt !== 'ByLayer') t.push(6, c.lt); { const k = String(c.color); if (k.startsWith('rgb')) t.push(420, k.slice(3)); else if (k === 'byblock') t.push(62, '0'); else if (k !== 'bylayer' && /^\d+$/.test(k)) t.push(62, k); } if (c.lw !== -1 && d.version >= 'AC1015') t.push(370, String(c.lw));
   for (const s of subs) { if (!d.r12) t.push(100, s[0]); for (let i = 1; i < s.length; i++) t.push(s[i]); }
   if (trailing) t.push(...trailing(h));
   return { key: h, t: type, tags: t, paper: false };
@@ -792,7 +795,7 @@ class DxfDocLite {
 async function save() {
   await E.q; const f = S.file, base = f.name.replace(/\.(dwg|dxf)$/i, '').replace(/_編輯$/, ''), name = base + (f.blank ? '' : '_編輯') + '.dxf', u = output();
   K.download(new Blob([u], { type: 'application/dxf' }), name);
-  E.dirty = false; E.savedAt = E.undo.length; clearTimeout(E.dt); await draftDel(E.key); syncUI();
+  E.dirty = false; E.restored = false; E.savedAt = E.undo.length; E.savedTx = E.undo[E.undo.length - 1] || null; clearTimeout(E.dt); await draftDel(E.key); syncUI();
   recentSave({ name, size: u.length, buf: u.buffer.slice(0) });
   msg(`已另存 ${name}（${(u.length / 1048576).toFixed(2)} MB，AutoCAD ${VER[E.doc.version] || E.doc.version} DXF）。原檔沒有改動；需要 DWG 時，在 AutoCAD 開啟這個 DXF 再另存 DWG。`, 'res');
 }
@@ -800,7 +803,7 @@ const VER = { AC1009: 'R12', AC1012: 'R13', AC1014: 'R14', AC1015: '2000', AC101
 async function saveDraft(st) {
   if (!st.dirty || !st.key) return;
   const prev = E; E = st; let u; try { u = output(); } catch { return; } finally { E = prev; }
-  try { await draftPut(st.key, u.buffer, { n: st.undo.length, dwg: !!st.D.info.isDwg }); } catch { }
+  st.dp = (st.dp || Promise.resolve()).then(() => st.dirty ? draftPut(st.key, u.buffer, { n: st.undo.length, dwg: !!st.D.info.isDwg }) : 0).catch(() => { }); await st.dp;
 }
 export async function offerDraft(k, meta) {
   init(k); const key = fkey(), when = new Date(meta.t);

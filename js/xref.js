@@ -175,13 +175,13 @@ async function layers(x) {
 // ================================================================ 寫進圖檔：存成 AutoCAD 認得的外部參考
 export async function write(core) {
   const L = S.xrefs.filter(x => !x.link && /\.dwg$/i.test(x.name)), dx = S.xrefs.filter(x => !x.link && !/\.dwg$/i.test(x.name)); if (dx.length) msg(`${dx.map(x => x.name).join('、')} 是 DXF，AutoCAD 的外部參考只接受 DWG，這幾份不會寫入。`, 'err'); if (!L.length) { msg('沒有可以寫入的底圖。', 'err'); return; }
-  const [{ newBlock }, { get, set, num }] = await Promise.all([import('./modify.js'), import('./dxfdoc.js')]), d = core.E.doc, tx = new core.Tx('寫入外部參考'); let n = 0;
+  const [{ newBlock }, { get, set, num }] = await Promise.all([import('./modify.js'), import('./dxfdoc.js')]), d = core.E.doc, tx = new core.Tx('寫入外部參考'), made = new Set(), used = new Set(); let n = 0;
   for (const x of L) {
     const nm = x.name.replace(/\.dwg$/i, '').replace(/[<>\/\\":;?*|,=`]/g, '_'), raw = core.enc(nm), p = at(x.M, ...x.D.info.insbase), k = kOf(x.M), a = ((Math.atan2(x.M[1], x.M[0]) * 180 / Math.PI) % 360 + 360) % 360, geo = [[10, num(p[0])], [20, num(p[1])], [41, num(k)], [42, num(k)], [43, num(k)], [50, num(a)]];
     const has = [...d.blocks.values()].find(b => b.name.toUpperCase() === raw.toUpperCase()); if (has && !(parseInt(get(has.tags || d.tagsOf({ ...has, e: has.headEnd }), 70) || '0') & 4)) { msg(`圖檔裡已有同名圖塊「${nm}」，沒有寫入。`, 'err'); continue; }
-    const old = has && [...d.recs.values()].find(r => r.t === 'INSERT' && (get(d.tagsOf(r), 2) || '').toUpperCase() === raw.toUpperCase());
-    if (old) { const t = d.tagsOf(old).slice(); for (const [c, v] of geo) set(t, c, v); tx.put({ ...old, tags: t }); n++; continue; }
-    if (!has) { const b = newBlock(core, tx, nm, [0, 0], () => []); set(b.tags, 70, '4'); set(b.tags, 1, core.enc(x.name)); }
+    const old = has && [...d.recs.values()].find(r => r.t === 'INSERT' && !used.has(r.key) && (get(d.tagsOf(r), 2) || '').toUpperCase() === raw.toUpperCase());
+    if (old) { used.add(old.key); const t = d.tagsOf(old).slice(); for (const [c, v] of geo) set(t, c, v); tx.put({ ...old, tags: t }); n++; continue; }
+    if (!has && !made.has(raw.toUpperCase())) { made.add(raw.toUpperCase()); const b = newBlock(core, tx, nm, [0, 0], () => []); set(b.tags, 70, '4'); set(b.tags, 1, core.enc(x.name)); }
     tx.put(core.onLayer(tx, '外部參考', 8, () => core.ent('INSERT', [['AcDbBlockReference', 2, raw, 10, geo[0][1], 20, geo[1][1], 30, '0.0', 41, geo[2][1], 42, geo[3][1], 43, geo[4][1], 50, geo[5][1]]]))); n++;
   }
   if (!n) return; await core.commit(tx); msg(`已把 ${n} 份底圖寫成外部參考。用 Ctrl+S 另存 DXF 後，請把底圖 DWG 放在同一個資料夾，AutoCAD 開啟時就會一起顯示。`, 'res');

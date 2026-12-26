@@ -1216,7 +1216,9 @@ function catmull(fp, closed) {
         break;
       }
       case 'LWPOLYLINE': case 'POLYLINE2D': case 'POLYLINE3D': {
-        const v = e.vertices || [];
+        let v = e.vertices || [];
+        // 雲形線擬合的舊式聚合線：控制點不算（和畫出來的線一致）
+        if (e.type !== 'LWPOLYLINE' && (e.flag & 4)) { const f = v.filter(q => !(q.flag & 16)); if (f.length > 1) v = f; }
         const closed = e.type === 'LWPOLYLINE' ? !!(e.flag & 512) : !!(e.flag & 1);
         const r = vertsLenArea(v.map(q => ({ x: q.x, y: q.y, bulge: e.type === 'POLYLINE3D' ? 0 : q.bulge })), closed);
         p.nv = v.length; p.closed = closed; p.len = r.len; p.area = r.area;

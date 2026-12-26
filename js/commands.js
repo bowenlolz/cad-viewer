@@ -14,6 +14,7 @@ const CANCEL = Symbol('cancel');
 let A; // app 參照
 let pending = null;   // 等待輸入 {kind, res, rej, opts}
 let busy = null;      // 執行中的指令名稱
+let runSeq = 0, runCur = 0; // 指令序號：舊指令收尾時不能清掉新指令的狀態
 let lastCmd = '';
 const cmdHistory = [];
 let histPos = -1;
@@ -126,14 +127,21 @@ export async function runCommand(text, repeat, fromBtn) {
   const c = CMDS[name];
   if (!c && EDIT_ONLY.has(name)) { msg(`「${name}」是編輯功能，請先開啟「編輯模式」（輸入 EDIT，或按「編輯」頁籤）。`, 'err'); return; }
   if (!c) { msg(`未知的指令「${parts[0]}」。按 F1 查看可用指令。`, 'err'); return; }
-  if (busy) { cancelPending(); await new Promise(r => setTimeout(r, 0)); }
+  const my = ++runSeq;
+  if (busy) {
+    // 舊指令可能正在等圖面更新（不在提示上）：等它做完再開始，否則它收尾時會把新指令的提示清掉
+    const tick = () => new Promise(r => setTimeout(r, 0));
+    cancelPending(); await tick();
+    for (let i = 0; i < 3 && busy && my === runSeq; i++) { const q = S.edit?.idle?.(); if (!q) break; await q; await tick(); cancelPending(); await tick(); }
+    if (my !== runSeq) return; // 等待期間又下了別的指令
+  }
   if (c.needDoc && !S.D) { msg('請先開啟 DWG / DXF 圖檔。', 'err'); return; }
   if (S.layout != null && !LAYOUT_OK.has(name)) { msg('（切回「模型」執行）'); setLayout(null); }
   if (name !== 'EGRIP' && name !== 'EPROP') {
     lastCmd = parts.join(' ') === name ? name : text;
     msg('指令: ' + (parts.length > 1 ? name + ' ' + parts.slice(1).join(' ') : c.edit ? name.slice(1) : name));
   }
-  busy = name;
+  busy = name; runCur = my;
   markToolbar(name, true);
   try {
     await c.fn(parts.slice(1));
@@ -141,6 +149,7 @@ export async function runCommand(text, repeat, fromBtn) {
     if (e === CANCEL) msg('*取消*');
     else { msg('錯誤：' + (e && e.message || e), 'err'); console.error(e); }
   } finally {
+    if (runCur !== my) { markToolbar(name, false); return; } // 已被新指令接手
     pending = null;
     S.pendingInfo = null;
     busy = null;
@@ -538,7 +547,7 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   if (!w) location.href = url;
 }, false);
 def('ABOUT', [], async () => infoDialog('關於墨線 Moline', [
-  ['版本', '1.13.1'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.13.2'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -1126,11 +1135,12 @@ async function importPack(file) {
 }
 function applyPack(P, who) {
   const D = S.D, [ox, oy] = D.origin;
-  const k = UNIT_M[P.units] && P.units !== S.units ? UNIT_M[P.units] / UNIT_M[S.units] : 1; // 單位不同時換算
-  const relPt = (p) => [p[0] * k - ox, p[1] * k - oy, ...p.slice(2)];
   const sameFile = S.file && P.file && S.file.name === P.file.name && S.file.size === P.file.size;
+  // 同一個圖檔：座標本來就一樣，單位只是各人的顯示設定，不能換算；不同圖檔而單位不同才換算
+  const k = !sameFile && UNIT_M[P.units] && UNIT_M[S.units] && P.units !== S.units ? UNIT_M[P.units] / UNIT_M[S.units] : 1;
+  const relPt = (p) => [p[0] * k - ox, p[1] * k - oy, ...p.slice(2)];
   const finish = (mode) => {
-    const mk = (P.markups || []).map(m => { const c = { ...m }; if (c.pts) c.pts = c.pts.map(relPt); if (c.segs) c.segs = c.segs.map(relPt); if (k !== 1) { if (c.h) c.h *= k; if (c.r) c.r *= k; if (c.val != null && c.type !== 'dim') c.val *= k; } return c; });
+    const mk = (P.markups || []).map(m => { const c = { ...m }; if (c.pts) c.pts = c.pts.map(relPt); if (c.segs) c.segs = c.segs.map(relPt); if (k !== 1) { if (c.h) c.h *= k; if (c.r) c.r *= k; if (c.val != null && c.type !== 'dim') c.val *= k; if (c.area != null) { c.area *= k * k; if (c.type === 'area' || c.type === 'id') c.label = areaShort(c.area); } if (c.per != null) c.per *= k; } return c; });
     if (mode === 'replace') S.markups = mk;
     else {
       // 合併：點位重新編號避免重複
@@ -1431,7 +1441,7 @@ function surveyDXF() {
   g(0, 'ENDTAB'); g(0, 'ENDSEC');
   g(0, 'SECTION'); g(2, 'ENTITIES');
   for (const p of S.survey.pts) {
-    const x = p.E / k, y = p.N / k, z = p.z != null && isFinite(p.z) ? p.z / k : 0;
+    const x = p.x + S.D.origin[0], y = p.y + S.D.origin[1], z = p.z != null && isFinite(p.z) ? p.z / k : 0;
     g(0, 'POINT'); g(8, 'SURVEY_PT'); g(10, N(x)); g(20, N(y)); g(30, N(z));
     g(0, 'TEXT'); g(8, 'SURVEY_NO'); g(10, N(x + h * 0.6)); g(20, N(y + h * 0.3)); g(30, 0); g(40, N(h)); g(1, uni(p.id + (p.code ? ' ' + p.code : '')));
     if (p.z != null && isFinite(p.z)) { g(0, 'TEXT'); g(8, 'SURVEY_H'); g(10, N(x + h * 0.6)); g(20, N(y - h * 1.2)); g(30, 0); g(40, N(h)); g(1, p.z.toFixed(3)); }
@@ -3029,7 +3039,10 @@ const PSCALES = [50, 100, 200, 250, 300, 500, 600, 1000, 1200, 1500, 2000, 2500,
 let printState = null;
 function printScaleDialog() {
   const inLay = S.layout != null;
+  const pfk = S.file ? S.file.name + ':' + S.file.size : '';
+  if (printState && printState.fk !== pfk) Object.assign(printState, { win: null, center: null, range: 'view' }); // 換了圖檔：上一張圖的框選範圍不能沿用
   const st = printState = Object.assign({ paper: 'A3', ori: 'landscape', scale: inLay ? '1' : '500', custom: '', range: 'view', win: null, color: 'mono', mk: true, lwt: settings.lwt, dpi: 200, center: null }, printState || {}, inLay ? { range: 'paper', scale: '1' } : {});
+  st.fk = pfk;
   if (!inLay && st.range === 'paper') st.range = 'view';
   const d = dialog('列印 / 存成 PDF', `
     <div class="grid2" style="grid-template-columns:1fr 1fr;gap:6px 14px">
@@ -3429,7 +3442,7 @@ function printJob(st) {
   if (inLay) { const L = D.layoutSets[S.layout], p = L.paper || L.ext; fitBox([[p[0], p[1]], [p[2], p[3]]]); }
   else if (st.range === 'ext') { const e = D.ext; fitBox([[e[0], e[1]], [e[2], e[1]], [e[2], e[3]], [e[0], e[3]]]); }
   else if (st.range === 'win') { if (!st.win) return null; const [a, b] = st.win; fitBox([a, b, [a[0], b[1]], [b[0], a[1]]]); }
-  else if (st.range === 'center' && st.center) { [cx, cy] = st.center; }
+  else if (st.range === 'center' && st.center) { [cx, cy] = st.center; bw = S.W / S.view.s; bh = S.H / S.view.s; } // 「符合紙張」時以目前畫面大小為準
   else { cx = S.view.cx; cy = S.view.cy; bw = S.W / S.view.s; bh = S.H / S.view.s; }
   // 每公釐紙面 = 多少圖面單位
   let upm, label;
