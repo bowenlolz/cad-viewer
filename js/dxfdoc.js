@@ -131,6 +131,8 @@ export class DxfDoc {
   // 沒有處理碼的舊檔（R12）：補上處理碼，之後才能逐一對應物件
   ensureHandles() {
     if (!this.noHandles) return false;
+    // 解析器會把 1～幾十號留給固定的表格物件；補上的處理碼從 100（十六進位）起跳，免得相撞而掉物件（例如唯一的圖塊參考）
+    if (this.seed < 0x100) this.seed = 0x100;
     const fix = (rec) => {
       const parts = DxfDoc.split(this.tagsOf(rec)); let ch = false;
       for (const p of parts) if (get(p, 5) === undefined) { p.splice(2, 0, 5, this.newHandle()); ch = true; }

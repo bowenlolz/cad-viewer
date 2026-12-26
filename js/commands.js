@@ -547,7 +547,7 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   if (!w) location.href = url;
 }, false);
 def('ABOUT', [], async () => infoDialog('關於墨線 Moline', [
-  ['版本', '1.13.2'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.13.3'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 

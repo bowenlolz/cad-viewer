@@ -46,7 +46,7 @@ async function begin(bytes) { // bytes：草稿或已轉好的 DXF
     if (bytes || added || miss || D.info.isDwg || E.doc.u8.buffer !== f.buf) {
       const n0 = D.ents.length, had = new Map(); for (const e of D.ents) had.set(e.t, (had.get(e.t) || 0) + 1);
       await reload();
-      if (!bytes && D.ents.length < n0) { const now = new Map(); for (const e of D.ents) now.set(e.t, (now.get(e.t) || 0) + 1); const lost = [...had].map(([t, n]) => [t, n - (now.get(t) || 0)]).filter(x => x[1] > 0); if (lost.length) msg(`⚠ DWG 轉成可編輯的 DXF 後，少了 ${lost.map(([t, n]) => `${typeName(t)} ${n} 個`).join('、')}。這些物件不會出現在另存的檔案裡，請留意。`, 'err'); }
+      if (!bytes && D.ents.length < n0) { const now = new Map(); for (const e of D.ents) now.set(e.t, (now.get(e.t) || 0) + 1); const lost = [...had].map(([t, n]) => [t, n - (now.get(t) || 0)]).filter(x => x[1] > 0); if (lost.length) msg(`⚠ ${D.info.isDwg ? 'DWG 轉成可編輯的 DXF' : '轉成可編輯的資料'}後，少了 ${lost.map(([t, n]) => `${typeName(t)} ${n} 個`).join('、')}。這些物件不會出現在另存的檔案裡，請留意。`, 'err'); }
     }
     readLayers();
   } finally { loading(false); }
