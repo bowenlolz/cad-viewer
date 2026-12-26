@@ -547,7 +547,7 @@ def('DOCS', ['說明網頁', 'MANUAL'], async () => {
   if (!w) location.href = url;
 }, false);
 def('ABOUT', [], async () => infoDialog('關於墨線 Moline', [
-  ['版本', '1.13.3'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
+  ['版本', '1.14.0'], ['DWG 解析', 'libredwg-web（GPL-3.0）'], ['處理方式', '圖檔只在本機瀏覽器處理，不會上傳'], ['支援', 'DWG R14–2018 以上、DXF（ASCII / 二進位）'],
 ]), false);
 
 
@@ -1027,20 +1027,20 @@ function crsHint(pts97, what) {
     d.el.querySelector('[data-go]').onclick = () => { d.close(); setCrs(other); };
   }
 }
-function setCrs(c) {
-  S.crs = c; S.crsSet = true;
-  if (S.file) A.store.set('crs:' + S.file.name + ':' + S.file.size, c);
+function setCrs(c, lon0 = S.lon0 || 121) {
+  S.crs = c; S.crsSet = true; S.lon0 = lon0 === 119 ? 119 : 121;
+  if (S.file) { A.store.set('crs:' + S.file.name + ':' + S.file.size, c); A.store.set('lon0:' + S.file.name + ':' + S.file.size, S.lon0); }
   refreshSurveyUnits();
   if (S.gps && S.gps.lat != null) { const [E97, N97] = latLonToTM2(S.gps.lat, S.gps.lon); const [E, N] = crsToDraw(E97, N97, 'TWD97'); const k = UNIT_M[S.units]; Object.assign(S.gps, { E, N, x: E / k - S.D.origin[0], y: N / k - S.D.origin[1] }); }
   for (const m of S.markups) if (m.type === 'pt') m.label = ptLabel(m.n, m.pts[0]);
   saveMarkups(); drawOverlay(); updateCrsChip();
-  msg(`圖面座標系統設為 ${CRS_NAME[c]}。${c === 'TWD67' ? 'GPS 與 TWD97 測量點會換算後顯示（誤差約數公尺）。' : c === 'LOCAL' ? '局部座標無法套 GPS。' : ''}`, 'res');
+  msg(`圖面座標系統設為 ${CRS_NAME[c]}${c !== 'LOCAL' ? `（中央經線 ${S.lon0}°）` : ''}。${c === 'TWD67' && S.lon0 === 119 ? 'TWD67↔TWD97 的換算參數是本島用的，119° 分帶（澎湖、金門、馬祖）誤差會比較大，請以實測點核對。' : c === 'TWD67' ? 'GPS 與 TWD97 測量點會換算後顯示（誤差約數公尺）。' : c === 'LOCAL' ? '局部座標無法套 GPS。' : ''}`, 'res');
 }
 export function updateCrsChip() {
   const el = A.$('#crsChip'); if (!el || !S.D) return;
   el.hidden = false;
-  el.textContent = CRS_NAME[S.crs] + (S.crsSet ? '' : '?');
-  el.title = `圖面座標系統：${CRS_NAME[S.crs]}${S.crsSet ? '' : '（自動推測，點一下確認）'}`;
+  el.textContent = CRS_NAME[S.crs] + (S.crs !== 'LOCAL' && S.lon0 === 119 ? '·119°' : '') + (S.crsSet ? '' : '?');
+  el.title = `圖面座標系統：${CRS_NAME[S.crs]}${S.crs !== 'LOCAL' ? `，中央經線 ${S.lon0 || 121}°` : ''}${S.crsSet ? '' : '（自動推測，點一下確認）'}`;
 }
 def('CRS', ['座標系統', 'COORDSYS', 'DATUM'], async () => crsDialog());
 function crsDialog() {
@@ -1055,11 +1055,13 @@ function crsDialog() {
       <label class="row"><input type="radio" name="crs" value="TWD67" ${S.crs === 'TWD67' ? 'checked' : ''}> TWD67（TM2 121°）— 舊圖、舊地籍圖</label>
       <label class="row"><input type="radio" name="crs" value="LOCAL" ${S.crs === 'LOCAL' ? 'checked' : ''}> 局部座標（原點自訂，無法套 GPS）</label>
     </fieldset>
+    <label class="row" style="margin-top:8px">中央經線 <select id="crsLon0"><option value="121" ${S.lon0 === 119 ? '' : 'selected'}>121°（台灣本島、綠島、蘭嶼、琉球）</option><option value="119" ${S.lon0 === 119 ? 'selected' : ''}>119°（澎湖、金門、馬祖）</option></select></label>
+    <p class="small muted" style="margin:4px 0 0">離島圖的 E / N 數值和本島範圍重疊，程式無法自動分辨；選錯時經緯度、Google 地圖與「我的位置」會差約 200 公里。</p>
     <p class="small muted" style="margin:6px 0 0">TWD97 與 TWD67 的數值範圍幾乎一樣，無法只看數字判斷。${S.crsSet ? '' : '目前是<b>自動推測</b>，請確認。'}簡單判斷：開「我的位置」或匯入 RTK 點，若剛好偏東約 829 m、偏北約 207 m（或相反），就是另一個系統；工具偵測到時也會提醒。</p>`,
     `<button class="btn" data-cancel>取消</button><button class="btn" data-go>確定</button>`, { width: 480 });
   d.el.querySelector('[data-cancel]').onclick = d.close;
   d.el.querySelector('[data-u]')?.addEventListener('click', (ev) => { setUnits(ev.target.dataset.u); d.close(); crsDialog(); });
-  d.el.querySelector('[data-go]').onclick = () => { const c = d.el.querySelector('[name=crs]:checked').value; d.close(); setCrs(c); };
+  d.el.querySelector('[data-go]').onclick = () => { const c = d.el.querySelector('[name=crs]:checked').value, l0 = +d.el.querySelector('#crsLon0').value; d.close(); setCrs(c, l0); };
 }
 
 
@@ -1077,7 +1079,7 @@ function packOf(includeDrawing) {
   const sv = S.survey ? { pts: S.survey.pts.map(p => [p.id, p.E, p.N, p.z ?? null, p.code || '']), hidden: S.survey.hidden, src: S.survey.src, crs: S.survey.crs || 'SAME' } : null;
   return {
     type: PACK_TYPE, v: 1, created: new Date().toISOString(), by: '墨線',
-    file: { name: S.file.name, size: S.file.size }, units: S.units, crs: S.crs, crsSet: !!S.crsSet, calib: S.calib || null,
+    file: { name: S.file.name, size: S.file.size }, units: S.units, crs: S.crs, crsSet: !!S.crsSet, lon0: S.lon0 || 121, calib: S.calib || null,
     markups: mk, survey: sv, sta, views, pub,
     drawing: includeDrawing && S.file.buf ? { name: S.file.name, b64: b64of(new Uint8Array(S.file.buf)) } : null,
   };
@@ -1147,7 +1149,7 @@ function applyPack(P, who) {
       let n = S.markups.filter(m => m.type === 'pt').reduce((a, m) => Math.max(a, m.n || 0), 0);
       for (const m of mk) { if (m.type === 'pt') { m.n = ++n; m.label = ptLabel(m.n, m.pts[0]); } S.markups.push(m); }
     }
-    if (P.crs && (mode === 'replace' || !S.crsSet)) { S.crs = P.crs; S.crsSet = P.crsSet ?? true; if (S.file) A.store.set('crs:' + S.file.name + ':' + S.file.size, S.crs); }
+    if (P.crs && (mode === 'replace' || !S.crsSet)) { S.crs = P.crs; S.crsSet = P.crsSet ?? true; S.lon0 = P.lon0 === 119 ? 119 : 121; if (S.file) { A.store.set('crs:' + S.file.name + ':' + S.file.size, S.crs); A.store.set('lon0:' + S.file.name + ':' + S.file.size, S.lon0); } }
     if (P.calib && (mode === 'replace' || !S.calib)) { S.calib = P.calib; saveCalib(); updateCalibChip(); }
     if (P.survey && P.survey.pts?.length) {
       const rows = P.survey.pts.map(a => ({ id: a[0], E: a[1], N: a[2], z: a[3], code: a[4] }));

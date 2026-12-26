@@ -510,6 +510,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 </ul>
 <p>開「我的位置」或匯入 RTK 點時，如果照目前設定落不到圖上、換成另一個系統卻剛好落在圖上，工具會跳出提醒，一鍵切換。座標系統視窗也會檢查<b>圖面單位</b>：例如座標要換成 m 才像台灣座標、目前卻設成 mm，會提示修正。座標系統與單位都會跟著圖檔記住。</p>
 <p>匯入 RTK 時可選測量點本身的座標系統（預設 TWD97）；點表仍列原始座標，畫面上換算後顯示。</p>
+<p><b>離島的圖：</b>澎湖、金門、馬祖用的是中央經線 119° 的分帶，座標數值和本島重疊，工具無法自動分辨。請在座標系統視窗把「中央經線」改成 119°，否則經緯度、Google 地圖連結與「我的位置」會差約 200 公里（圖上的 E / N 與長度不受影響）。狀態列會顯示「TWD97·119°」。TWD67 換算參數是本島用的，119° 分帶誤差較大。</p>
 </section>
 
 <section id="share">
@@ -644,7 +645,7 @@ footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-si
 <p>原始碼：<a href="https://github.com/bowenlolz/cad-viewer">github.com/bowenlolz/cad-viewer</a>（GPL-3.0）。DWG 解析使用 libredwg-web。</p>
 </section>
 
-<footer>墨線 Moline 1.13.3 使用說明　·　<a href="../">開啟墨線</a>　·　<a href="https://github.com/bowenlolz/cad-viewer">GitHub</a></footer>
+<footer>墨線 Moline 1.14.0 使用說明　·　<a href="../">開啟墨線</a>　·　<a href="https://github.com/bowenlolz/cad-viewer">GitHub</a></footer>
 </main>
 </div>
 

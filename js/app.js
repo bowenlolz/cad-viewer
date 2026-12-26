@@ -98,7 +98,7 @@ export function dimText(v) {
 export const toM = (v) => v * UNIT_M[S.units];
 export const fmtE = (v) => fmtN(v, 3);
 // TWD97 TM2（中央經線 121°）→ WGS84 經緯度
-export function tm2ToLatLon(E, N, lon0 = 121) {
+export function tm2ToLatLon(E, N, lon0 = S.lon0 || 121) { // 中央經線：本島 121°；澎湖、金門、馬祖 119°（每張圖記住）
   const a = 6378137, f = 1 / 298.257222101, k0 = 0.9999, dx = 250000;
   const e2 = 2 * f - f * f, e2p = e2 / (1 - e2);
   const x = E - dx, M = N / k0;
@@ -115,7 +115,7 @@ export function tm2ToLatLon(E, N, lon0 = 121) {
   return [lat * 180 / Math.PI, lon * 180 / Math.PI];
 }
 // WGS84 經緯度 → TWD97 TM2（GPS 用）
-export function latLonToTM2(lat, lon, lon0 = 121) {
+export function latLonToTM2(lat, lon, lon0 = S.lon0 || 121) {
   const a = 6378137, f = 1 / 298.257222101, k0 = 0.9999, dx = 250000;
   const e2 = 2 * f - f * f, ep2 = e2 / (1 - e2), e4 = e2 * e2, e6 = e4 * e2;
   const p = lat * Math.PI / 180, l = (lon - lon0) * Math.PI / 180;
@@ -452,7 +452,8 @@ function setDoc(D) {
   S.D = D;
   const savedC = fkey ? store.get('crs:' + fkey, null) : null;
   S.crs = savedC || guessCrs(D, S.units); S.crsSet = !!savedC;
-  { const ch = document.getElementById('crsChip'); if (ch) { ch.hidden = false; ch.textContent = CRS_NAME[S.crs] + (S.crsSet ? '' : '?'); ch.title = `圖面座標系統：${CRS_NAME[S.crs]}${S.crsSet ? '' : '（自動推測，點一下確認）'}`; } }
+  S.lon0 = fkey && store.get('lon0:' + fkey, 121) === 119 ? 119 : 121;
+  { const ch = document.getElementById('crsChip'); if (ch) { ch.hidden = false; ch.textContent = CRS_NAME[S.crs] + (S.crs !== 'LOCAL' && S.lon0 === 119 ? '·119°' : '') + (S.crsSet ? '' : '?'); ch.title = `圖面座標系統：${CRS_NAME[S.crs]}${S.crsSet ? '' : '（自動推測，點一下確認）'}`; } }
   S.sel.clear(); S.hover = -1;
   migrateOrigin(D, fkey);
   S.markups = loadMarkups();
